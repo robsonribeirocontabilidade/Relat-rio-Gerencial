@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><title>Despesas — Consolidado</title></head>
+<body>
+<script src="comum.js?v=9"></script>
+<script src="desp_paginas.js?v=9"></script>
+<script>
+iniciarRelatorio({
+  titulo: 'Despesas - Consolidado',
+  tema: 'desp',
+  /* relatórios que podem compor o consolidado (marcar/ordenar em "Relatórios do consolidado") */
+  consolidado: {
+    chave: 'desp',
+    modo: 'visao',
+    itens: [
+      { id:'matriz',      rotulo:'Matriz anual (unidades × meses)' },
+      { id:'resumoTema',  rotulo:'Resumo por tema' },
+      { id:'resumoSec',   rotulo:'Resumo por secretaria' },
+      { id:'total',       rotulo:'Total de gastos (recurso próprio + outras fontes na mesma página)', unico:true },
+      { id:'cmpSec',      rotulo:'Comparativo por secretaria' },
+      { id:'temaMensal',  rotulo:'Gastos por tema (mês a mês + gráfico)', unico:true, padrao:false },
+      { id:'temaUnidade', rotulo:'Tema × secretaria' },
+      { id:'temas',       rotulo:'Por tema (unidades × meses)', padrao:false }
+    ]
+  },
+  opcoes: [
+    { id:'oCapa', rotulo:'Capa',            padrao:true },
+    { id:'oRP',   rotulo:'Recurso Próprio', padrao:true },
+    { id:'oOF',   rotulo:'Outras Fontes',   padrao:true },
+    { id:'oCONS', rotulo:'Consolidado',     padrao:true }
+  ],
+  async gerar({ a, P, M, opt }) {
+    if (opt('oCapa')) capa(`DESPESAS - ${MESES[M-1].toUpperCase()}/${String(a).slice(2)}`, '', '');
+    const visoes = [];
+    if (opt('oRP'))   visoes.push('ft01');
+    if (opt('oOF'))   visoes.push('outras');
+    if (opt('oCONS')) visoes.push('consolidado');
+    const temas = DSP.temas();
+    await consolidar(visoes, (id, v) => {
+      if (id === 'matriz')      { DSP.matrizPg(v, P); DSP.matrizPg(v, a); }
+      if (id === 'resumoTema')  DSP.resumoTema(v, a, P, M);
+      if (id === 'resumoSec')   DSP.resumoSec(v, a, P, M);
+      if (id === 'total')       DSP.totalGastos(v, a, P, M);      // v = lista de visões
+      if (id === 'temaMensal')  for (const t of temas) DSP.totalGastos(v, a, P, M, t);
+      if (id === 'cmpSec')      DSP.comparativoSec(v, a, P, M);
+      if (id === 'temaUnidade') for (const t of temas) DSP.temaUnidade(v, t, a, P, M);
+      if (id === 'temas')       for (const t of temas) { DSP.matrizPg(v, P, t); DSP.matrizPg(v, a, t); }
+    });
+  }
+});
+</script>
+</body>
+</html>

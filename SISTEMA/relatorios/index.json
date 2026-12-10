@@ -1,0 +1,19 @@
+[
+  { "arq": "desp.html",                        "nome": "Despesas — Consolidado",              "desc": "Capa + todas as páginas de despesa." },
+  { "arq": "desp_matriz.html",                 "nome": "Despesas — Matriz Anual",             "desc": "Unidades × meses, uma página por ano/visão." },
+  { "arq": "desp_tema.html",                   "nome": "Despesas — Por Tema",                 "desc": "Um tema por página (unidades × meses)." },
+  { "arq": "desp_tema_unidade.html",           "nome": "Despesas — Tema × Unidade",           "desc": "Resumo por secretaria de um tema + gráfico." },
+  { "arq": "desp_tema_unidade_mensal.html",    "nome": "Despesas — Tema por Unidade Mensal",  "desc": "Tabelas e gráficos de cada tema separando unidade, mês e fonte de recurso." },
+  { "arq": "desp_resumo_tema.html",            "nome": "Despesas — Resumo por Tema",          "desc": "Resumo mensal e acumulado por tema." },
+  { "arq": "desp_resumo_secretaria.html",      "nome": "Despesas — Resumo por Secretaria",    "desc": "Resumo mensal e acumulado por secretaria." },
+  { "arq": "desp_total_geral.html",            "nome": "Despesas — Total de Gastos",          "desc": "Tabelas mês a mês + gráfico vertical." },
+  { "arq": "desp_comparativo_secretaria.html", "nome": "Despesas — Comparativo por Secretaria", "desc": "Comparativo + gráfico horizontal." },
+  { "arq": "desp_auditoria_unidades.html",     "nome": "Despesas — Auditoria de Unidades",    "desc": "Nomes do balancete sem de/para." },
+  { "arq": "rec.html",                         "nome": "Receitas — Consolidado",              "desc": "Hub de receitas (placeholder)." },
+  { "arq": "rec_resumo.html",                  "nome": "Receitas — Resumo",                   "desc": "Resumo mensal e acumulado." },
+  { "arq": "rec_variacao.html",                "nome": "Receitas — Variação",                 "desc": "% de variação até o mês." },
+  { "arq": "rec_mensal.html",                  "nome": "Receitas — Mensal",                   "desc": "Rubricas × meses 2025 e 2026." },
+  { "arq": "rec_comparativo.html",             "nome": "Receitas — Comparativo",              "desc": "Comparativo por rubrica + gráfico." },
+  { "arq": "rec_donut.html",                   "nome": "Receitas — Donut",                    "desc": "Donut por rubrica, 2025 e 2026." },
+  { "arq": "_modelo.html",                     "nome": "Modelo / diagnóstico da base",        "desc": "Base para criar novos relatórios." }
+]
