@@ -1,6 +1,7 @@
 /* =============================================================================
-   comum.js — base compartilhada dos relatórios (v10)
+   comum.js — base compartilhada dos relatórios (v11)
    Regra de ouro: tabelas e gráficos vazios se autodestroem.
+   v11: corrige tamanho das tabelas de receitas (Resumo × Variação) e o auto-zoom.
    ============================================================================= */
 const $ = id => document.getElementById(id);
 const esc = s => String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -302,7 +303,7 @@ const RA = (x,y) => (!x||y==null) ? '–' : nf(y/x*100,2)+'%';
 /* ---------- Layout e Gráficos ---------- */
 
 const LAY_CSS = `
-/* ===== IDENTIDADE VISUAL (v10) ===== */
+/* ===== IDENTIDADE VISUAL (v11) ===== */
 .pg.th-rec{--c1:#05536f}.pg.th-desp{--c1:#3f8f6b}
 .pg.th-rec h2,.pg.th-desp h2{background:var(--c1);color:#fff;border:0;font:bold 17pt Arial,sans-serif;text-align:center;padding:2mm 0;margin:0 0 4mm}
 .pg.th-rec .in.cv,.pg.th-desp .in.cv{border-left-color:var(--c1)}
@@ -316,16 +317,49 @@ const LAY_CSS = `
 .ac{display:inline-flex;justify-content:space-between;gap:6px;width:100%;}.ac i{font-style:normal}.ac b{font-weight:inherit}
 .rt .gap{background:none!important;border:0!important;padding:0!important;width:3mm}
 .rt th.blank{background:none!important;border:0!important}
-/* receitas: resumo / variação */
-.rt.t-rec{border-collapse:collapse;width:auto;font:10pt Arial,sans-serif}
-.rt.t-rec.big{font-size:12pt}.rt.t-rec.big td,.rt.t-rec.big th{padding:3px 8px}
-.rt.t-rec th{background:#05536f;color:#fff;border:1px solid #000;padding:2px 7px;font-weight:bold;white-space:nowrap}
-.rt.t-rec td{background:#ffc596;border:1px solid #000;padding:2px 7px;text-align:right;white-space:nowrap;color:#000}
+
+/* ===== [CORRIGIDO] receitas: resumo / variação =====
+   table-layout:auto + min-width nas colunas numéricas:
+   - deixa a tabela dimensionar pelo conteúdo (não corta)
+   - dá a MESMA régua de coluna ao Resumo (9 col) e ao Variação (4 col)
+   - sem overflow:hidden (que estava escondendo o vazamento e mascarando o corte) */
+.rt.t-rec{
+  border-collapse:collapse;
+  width:auto;
+  font:10pt Arial,sans-serif;
+}
+.rt.t-rec th,.rt.t-rec td{
+  padding:2px 7px;
+  white-space:nowrap;
+  vertical-align:middle;
+}
+.rt.t-rec th:first-child,.rt.t-rec td:first-child{
+  width:auto;
+  min-width:42mm;
+}
+.rt.t-rec th:not(:first-child),.rt.t-rec td:not(:first-child){
+  min-width:22mm;
+  text-align:right;
+}
+.rt.t-rec th{background:#05536f;color:#fff;border:1px solid #000;font-weight:bold}
+.rt.t-rec td{background:#ffc596;border:1px solid #000;color:#000}
 .rt.t-rec td:first-child{background:#ff9b94;font-weight:bold;text-align:right}
 .rt.t-rec tr.tl td{background:#fde4d6;font-size:8.5pt}.rt.t-rec tr.tl td:first-child{background:#ff9b94}
 .rt.t-rec tr.hi td{background:#fff;font-style:italic;font-weight:normal;text-align:center;font-size:8.5pt}.rt.t-rec tr.hi td:first-child{background:none;border:0}
 .rt.t-rec tr.sp td{border:0!important;background:none!important;height:4mm;padding:0}
 .rt.t-rec td.gap{border:0}
+/* v12: Resumo e % Variação ocupam a MESMA largura da página (fixed layout):
+   1ª coluna 34%, colunas-espaço 3mm, demais colunas dividem o resto por igual. */
+.wrap-fit.fill{display:block;width:100%}
+.rt.t-rec.fill{width:100%;table-layout:fixed}
+.rt.t-rec.fill th:first-child,.rt.t-rec.fill td:first-child{width:34%;min-width:0}
+.rt.t-rec.fill th:not(:first-child),.rt.t-rec.fill td:not(:first-child){min-width:0}
+.rt.t-rec.fill th.gap,.rt.t-rec.fill td.gap{width:3mm;padding:0}
+.rt.t-rec.big{font-size:12pt}
+.rt.t-rec.big td,.rt.t-rec.big th{padding:3px 8px}
+.rt.t-rec.big th:not(:first-child),.rt.t-rec.big td:not(:first-child){min-width:26mm}
+.rt.t-rec.big td:first-child,.rt.t-rec.big th:first-child{min-width:50mm}
+
 /* receitas: mensal */
 .rt.t-men{border-collapse:collapse;width:100%;font:6.4pt Arial,sans-serif}
 .rt.t-men th{background:#5e6b8d;color:#e8ecf5;font-weight:300;border:1px solid #fff;padding:1px 3px;text-align:center}
@@ -479,7 +513,7 @@ const PG = (titulo, html, opts = {}) => {
   }
   const th = ST.tema ? ' th-'+ST.tema : '';
   const cab = opts.cab === false ? '' : `<h2>${titulo}</h2>`;
-  ST.pgs.push(`<section class="pg${th}"><div class="in">${cab}${html}</div><div class="pf"><span>${esc(ST.ent)}</span><span>${ST.sub}</span><span>pág. @@</span></div></section>`);
+  ST.pgs.push(`<section class="pg${th}${opts.zfix?' zfix':''}"><div class="in">${cab}${html}</div><div class="pf"><span>${esc(ST.ent)}</span><span>${ST.sub}</span><span>pág. @@</span></div></section>`);
 };
 
 /** Alias retrocompatível */
@@ -908,7 +942,6 @@ async function iniciarRelatorio(def) {
   
   if (def.consolidado) {
     CONSOL.def = def.consolidado;
-    // Atribui depois do DOM estar montado para garantir que o botão exista
     setTimeout(() => {
       const btn = $('rcons');
       if (btn) btn.onclick = () => CONSOL.abrir();
@@ -922,7 +955,7 @@ async function iniciarRelatorio(def) {
   const gerarRel = async () => {
     const a = +$('ra').value, M = +$('rm').value;
     if (!a || !M || !CTX.base) { msg('Escolha ano e mês.'); return; }
-    CTX.a = a; CTX.P = a-1; CTX.M = M;   // corte: nada posterior ao mês escolhido
+    CTX.a = a; CTX.P = a-1; CTX.M = M;
     ST.ent = $('re').value.trim();
     localStorage.setItem(LS.ent, ST.ent);
     ST.arr = $('rar').checked;
@@ -944,14 +977,19 @@ async function iniciarRelatorio(def) {
       return msg('Nenhuma página gerada.');
     }
     $('rp').innerHTML = ST.pgs.map((s,i)=>s.replace('@@',i+1)).join('');
+
+    /* [CORRIGIDO] Auto-zoom universal, com piso legível (0.65).
+       Antes: pulava .t-rec e descia até 0.40 → tabela minúscula/amassada.
+       Agora: reduz até 0.65 se precisar; se ainda estourar, avisa. */
     if (!document.body.classList.contains('compacto')) {
       const pgs = [...document.querySelectorAll('#rp .pg')];
       for (let k = 0; k < pgs.length; k++) {
         const pg = pgs[k], i = pg.querySelector('.in');
+        if (!i || i.classList.contains('cv') || pg.classList.contains('zfix')) continue;   /* zfix: página com zoom fixo próprio (ex.: Resumo/Variação de receitas) */
         if (k % 3 === 0) await tick(`Ajustando páginas (${k+1}/${pgs.length})…`, 90 + 10*k/pgs.length);
-        if (!i || i.classList.contains('cv')) continue;
         let z = 1;
-        while (i.scrollHeight > pg.clientHeight-26 && z > 0.4) { z -= 0.03; i.style.zoom = z.toFixed(2); }
+        while (i.scrollHeight > pg.clientHeight-26 && z > 0.65) { z -= 0.02; i.style.zoom = z.toFixed(2); }
+        if (i.scrollHeight > pg.clientHeight-26) aviso(`${ST.sub}: conteúdo ainda ultrapassa a página após zoom mínimo.`);
       }
     }
     msg(ST.pgs.length+' página(s) A4 paisagem'+(ST.avisos.length?' · ⚠ '+ST.avisos.join(' · '):''));

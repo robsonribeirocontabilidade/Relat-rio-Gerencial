@@ -3,9 +3,15 @@
    (resumo, % variação, receitas mensais, comparativos e rosca).
    Usado por rec.html, rec_resumo.html, rec_variacao.html, rec_mensal.html,
    rec_comparativo.html e rec_donut.html. Depende de comum.js.
+   v11: Resumo e % Variação agora têm a mesma régua de coluna (via CSS em comum.js)
+   e o Resumo inclui as linhas de totais para igualar a altura com o Variação.
    ============================================================================= */
 const BASE_BRUTA = true;   // % do resumo e "Total receitas" sobre a receita BRUTA (antes da dedução do FUNDEB), como no modelo. false = usa o total líquido.
 const REC = {};
+/* Zoom único para Resumo e % Variação: depende só do nº de rubricas (mesma conta nos dois),
+   estimando a altura do Resumo (a mais alta) para caber na página. Ajuste 700 (altura útil, px) se necessário. */
+REC.zoom = n => Math.max(0.6, Math.min(1, 700 / (25*(n+1) + 359)));
+REC.wrap = (titulo, tab, n) => `<div class="wrap-fit fill" style="zoom:${REC.zoom(n).toFixed(3)}"><div class="lt-bar">${titulo}</div>${tab}</div>`;
 const _z = () => Array(12).fill(0);
 REC.suf = v => v==='ft01' ? ' - RECURSO PRÓPRIO' : v==='outras' ? ' - OUTRAS FONTES' : '';
 REC.nomes = k => { const L = ((CTX.cfg.receita.relatorios_layout||{})[k]) || {}; return L.rubricas || (CTX.cfg.receita.rubricas||[]).filter(r=>!r.tipo).map(r=>r.nome); };
@@ -46,17 +52,31 @@ REC.resumo = (v, a, P, M) => {
     { k:'tl', c:[`Total receitas ${y}`,       AC(T.tot(y,false)),  AC(T.tot(y,true)),  ...vazio] }
   ];
   const todas = [...rows, sp, ...bloco(P), sp, ...bloco(a)];
-  const tab = RT(['', `${mesNome} ${a}`, '% RECEITA DO MÊS', null, `ACUMULADO ${P}`, '% RECEITA TOTAL', null, `ACUMULADO ${a}`, '% RECEITA TOTAL'], todas, 't-rec');
-  PG('', `<div class="wrap-fit"><div class="lt-bar">RESUMO - ${mesNome}${REC.suf(v)}</div>${tab}</div>`, { cab:false, rows:rows });
+  const tab = RT(['', `${mesNome} ${a}`, '% RECEITA DO MÊS', null, `ACUMULADO ${P}`, '% RECEITA TOTAL', null, `ACUMULADO ${a}`, '% RECEITA TOTAL'], todas, 't-rec fill');
+  PG('', REC.wrap(`RESUMO - ${mesNome}${REC.suf(v)}`, tab, nomes.length), { cab:false, rows:rows, zfix:true });
 };
 
-/* ---------- % VARIAÇÃO ---------- */
+/* ---------- % VARIAÇÃO ----------
+   [CORRIGIDO] Usa o MESMO preset do Resumo ('t-rec') e inclui, ao final, as
+   mesmas quatro linhas de totais (Total próprio / Total outras / Dedução Fundeb /
+   Total receitas) que existem no Resumo. Assim as duas tabelas ficam com a
+   mesma largura de coluna e altura visual equivalente. */
 REC.variacao = (v, a, P, M) => {
-  const mesNome = MESES[M-1].toUpperCase(), { item } = REC.calc(v), nomes = REC.nomes('resumo_mensal');
+  const mesNome = MESES[M-1].toUpperCase(), { R, item } = REC.calc(v), nomes = REC.nomes('resumo_mensal'), T = REC.totais(v, M);
   const ac = (n,y) => somaAcum(REC.ser(item,n,a,P), y, M);
   const rows = nomes.map(n => ({ c:[esc(n), AC(ac(n,P)), AC(ac(n,a)), REC.vr(ac(n,P), ac(n,a))] }));
-  const tab = RT(['', `ACUMULADO ${P}`, `ACUMULADO ${a}`, '% VARIAÇÃO'], rows, 't-rec big');
-  PG('', `<div class="wrap-fit"><div class="lt-bar">RESUMO - % VARIAÇÃO - ATÉ ${mesNome}${REC.suf(v)}</div>${tab}</div>`, { cab:false, rows });
+  const om = y => somaAcum(R.outras,y,M);
+  if (Math.abs(om(a)) + Math.abs(om(P)) > 0.005)
+    rows.push({ c:['OUTRAS RECEITAS', AC(om(P)), AC(om(a)), REC.vr(om(P), om(a))] });
+  /* mesmas linhas de total do Resumo (sem a coluna '%', que no Resumo vem em 3 colunas) */
+  const sp = { k:'sp', c:Array(4).fill(null) };
+  rows.push(sp);
+  rows.push({ k:'tl', c:[`Total rec. próprio ${P} × ${a}`,  AC(T.prop(P,true)), AC(T.prop(a,true)), REC.vr(T.prop(P,true), T.prop(a,true))] });
+  rows.push({ k:'tl', c:[`Total outras fontes ${P} × ${a}`, AC(T.outr(P,true)), AC(T.outr(a,true)), REC.vr(T.outr(P,true), T.outr(a,true))] });
+  rows.push({ k:'tl', c:[`Dedução Fundeb ${P} × ${a}`,       AC(T.ded(P,true)),  AC(T.ded(a,true)),  REC.vr(T.ded(P,true),  T.ded(a,true))] });
+  rows.push({ k:'tl', c:[`Total receitas ${P} × ${a}`,       AC(T.tot(P,true)),  AC(T.tot(a,true)),  REC.vr(T.tot(P,true),  T.tot(a,true))] });
+  const tab = RT(['', `ACUMULADO ${P}`, `ACUMULADO ${a}`, '% VARIAÇÃO'], rows, 't-rec fill');
+  PG('', REC.wrap(`RESUMO - % VARIAÇÃO - ATÉ ${mesNome}${REC.suf(v)}`, tab, nomes.length), { cab:false, rows, zfix:true });
 };
 
 /* ---------- RECEITAS MENSAIS (2 anos na mesma página) ---------- */
@@ -101,12 +121,11 @@ REC.comparativo = (v, a, P, M) => {
       const p = it.P[m-1]||0, x = it.A[m-1]||0, pv = it.V[m-1], ate = m <= M;
       tP += p; if (ate) { sP += p; sA += x; sV += pv||0; }
       
-      // Linha da tabela com a nova coluna de Variação (P vs a)
       rows.push({ c:[
         MC[m-1].toLowerCase(), 
         F(p), 
         F(x), 
-        PC(p, x),           // NOVA COLUNA: Variação entre o Realizado P e o Realizado a
+        PC(p, x),
         null, 
         ate ? F(pv) : '-', 
         ate ? F(x) : '-', 
@@ -118,7 +137,7 @@ REC.comparativo = (v, a, P, M) => {
       'Subtotal (variação do período)', 
       F(sP), 
       F(sA), 
-      PC(sP, sA),          // Variação do subtotal
+      PC(sP, sA),
       null, 
       F(sV), 
       F(sA), 
@@ -129,7 +148,7 @@ REC.comparativo = (v, a, P, M) => {
       'Total', 
       F(tP), 
       F(sA), 
-      PC(tP, sA),          // Variação do total
+      PC(tP, sA),
       null, 
       '', 
       '', 
@@ -138,11 +157,10 @@ REC.comparativo = (v, a, P, M) => {
 
     const bl = { t:'', cls:'blank' };
     
-    // Cabeçalho ajustado com as novas colunas
     const tab = RT([
       [bl, { t:esc(it.nome), cs:7, cls:'cap' }, bl],
-      [bl, { t:'REALIZADO', cs:3 }, null, { t:String(a), cs:3 }, bl], // REALIZADO ganha 3 colunas (P, a, Variação)
-      [bl, String(P), String(a), 'Variação %', null, 'Previsto', 'Realizado', 'Variação % (prev/real)'] // Linha de subtítulos
+      [bl, { t:'REALIZADO', cs:3 }, null, { t:String(a), cs:3 }, bl],
+      [bl, String(P), String(a), 'Variação %', null, 'Previsto', 'Realizado', 'Variação % (prev/real)']
     ], rows, 't-cmp');
 
     const ch = chartXL(MC, [
@@ -156,6 +174,7 @@ REC.comparativo = (v, a, P, M) => {
   for (let i = 0; i < itens.length; i += 2)
     PG('', `<div class="lt-h">COMPARATIVO DE RECEITAS${REC.suf(v)}</div>` + itens.slice(i, i+2).map(bloco).join(''), { cab:false });
 };
+
 /* ---------- RECEITAS TOTAIS (rosca) ---------- */
 REC.rosca = (v, a, P, M, anos) => {
   const { R, item } = REC.calc(v), L = (CTX.cfg.receita.relatorios_layout||{}).donut || {}, nomes = L.fatias_ano_anterior || REC.nomes('mensal');
