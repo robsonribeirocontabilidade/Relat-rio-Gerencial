@@ -129,7 +129,7 @@ const num = s => {
   let n=1;
   if (/^\(.*\)$/.test(s)) { s=s.slice(1,-1); n=-1; }
   else if (/-$/.test(s)) { s=s.slice(0,-1); n=-1; }
-  if (/^-?\d{1,3}(,\d{3})+\.\d+$/.test(s) || /^-?\d{1,3}(,\d{3}){2,}$/.test(s)) return n*parseFloat(s.replace(/,/g,'')); 
+  if (/^-?\d{1,3}(,\d{3})+\.\d+$/.test(s) || /^-?\d{1,3}(,\d{3}){2,}$/.test(s)) return n*parseFloat(s.replace(/,/g,''));
   if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) return n*parseFloat(s.replace(/\./g,'').replace(',','.'));
   if (/^-?\d+([.,]\d+)?$/.test(s)) return n*parseFloat(s.replace(',','.'));
   return null;
@@ -409,7 +409,9 @@ function finalizarInit() {
   if (!EST.base) EST.base = {v:1,criado_em:null,atualizado_em:null,per:{}};
   if (!EST.cfg.despesa) EST.cfg.despesa = {};
   if (!Array.isArray(EST.cfg.despesa.unidades)) EST.cfg.despesa.unidades = [];
-  
+  if (!EST.cfg.receita) EST.cfg.receita = {};
+  if (!Array.isArray(EST.cfg.receita.rubricas)) EST.cfg.receita.rubricas = [];
+
   const anosLS = lsGet(LS.anos);
   if (anosLS) { $('anoAnt').value = anosLS.anterior; $('anoVig').value = anosLS.vigente; }
   else if (EST.cfg?.geral?.anos) {
@@ -457,7 +459,7 @@ function telaInicio() {
   const dataStr = u ? new Date(u).toLocaleString('pt-BR') : 'Nenhuma importação';
   const n = Object.keys(EST.base.per).length;
   let importados = Object.entries(EST.base.per).sort((a,b)=>b[0].localeCompare(a[0])).slice(0,5);
-  
+
   let h = `
   <div class="g">
     <div class="c"><b>${n}</b><span>Períodos na base</span></div>
@@ -519,7 +521,7 @@ function telaImportar() {
       <textarea id="txtImp" rows="4" style="width:100%;font:12px ui-monospace,monospace"></textarea>
       <div class="row"><button class="p" id="btnTsv">Importar TSV</button></div>
     </div>`;
-  
+
   $('fileImp').onchange = async () => {
     const f = $('fileImp').files[0];
     if (!f) return;
@@ -545,16 +547,16 @@ function telaImportar() {
     const mes  = +$('mesImp').value;
     const chave = `${tipo}|${ano}|${mes}`;
     $('rotuloPeriodo').innerHTML = `Período: ${tipo==='desp'?'Despesa':'Receita'} ${pm(mes)}/${ano}`;
-    
+
     const painel = $('painelExistente');
     painel.innerHTML = '';
-    
+
     const p = EST.base.per[chave];
-    if (!p) { 
-      painel.innerHTML = `<p class="s" style="margin:6px 0">Nenhum dado importado para este período.</p>`; 
-      return; 
+    if (!p) {
+      painel.innerHTML = `<p class="s" style="margin:6px 0">Nenhum dado importado para este período.</p>`;
+      return;
     }
-    
+
     painel.innerHTML = `<p class="ok" style="margin:6px 0">Período já importado (${p.n} registros). Importar outro arquivo substituirá estes dados.</p>`;
     const detalhe = document.createElement('div');
     detalhe.id = 'painelDetalhe';
@@ -573,26 +575,26 @@ async function processarTexto(texto, tipo, ano, mes, origem, salvar) {
     if (!res.registros.length) throw new Error('Nenhum registro encontrado.');
     const exr = aplicarExclusoes(res.registros, tipo); res.registros = exr.ficam;
     if (!res.registros.length) throw new Error('Todos os registros foram excluídos pelas regras de exclusão.');
-    
+
     if (!salvar) {
       $('msgImp').innerHTML = conferirParse(texto, tipo);
       return;
     }
-    
+
     const chave = `${tipo}|${ano}|${mes}`;
     const existia = !!EST.base.per[chave];
-    
+
     EST.base.per[chave] = { tipo, ano, mes, origem, n: res.registros.length, importado_em: new Date().toISOString(), dados: res.registros };
     EST.sujo = false;
     status();
 
     telaImportar();
-    
+
     const m = $('msgImp');
     if (m) {
       m.innerHTML = `<p class="ok" style="font-weight:bold;font-size:14px;margin-bottom:12px">✔ ${existia ? 'Período substituído' : 'Período salvo'}: ${res.registros.length} registros em ${pm(mes)}/${ano}.</p>` + conferirParse(texto, tipo);
     }
-    
+
     const painel = $('painelExistente');
     if (painel) {
       painel.innerHTML = `<p class="ok" style="margin:6px 0">Período importado (${res.registros.length} registros).</p>`;
@@ -603,7 +605,7 @@ async function processarTexto(texto, tipo, ano, mes, origem, salvar) {
     }
 
     gravarBase().catch(e => console.error('Erro ao salvar em background:', e));
-    
+
   } catch(e) {
     $('msgImp').innerHTML = `<p class="er">Erro: ${esc(e.message)}</p>`;
   }
@@ -620,11 +622,11 @@ function conferirParse(texto, tipo) {
     const ex = aplicarExclusoes(regs, tipo);
     let h = `<div class="card"><h3>Conferência (${regs.length} lidos${ex.excl.length?' · '+ex.excl.length+' excluídos pelas regras':''})</h3>`;
     const st = res.stats || {};
-    
+
     h += `<div class="g">${Object.entries(st).map(([k,v])=>`<div class="c"><b>${typeof v==='number'&&v%1?fm(v):v}</b><span>${esc(k)}</span></div>`).join('')}</div>`;
     h += (res.checks||[]).map(c=>`<div class="k ${c.ok===true?'ok':c.ok===false?'er':'wn'}">${c.ok===true?'✓':c.ok===false?'✗':'⚠'} ${esc(c.label)} <small>— ${esc(c.detail)}</small></div>`).join('');
     h += infoExcl(regs, ex, tipo);
-    
+
     return h + '</div>';
   } catch(e) { return `<p class="er">Erro: ${esc(e.message)}</p>`; }
 }
@@ -637,7 +639,7 @@ function verPeriodoInline(chave, alvo) {
   const totGeral = ehDesp
     ? { empenhado: dados.reduce((s,r)=>s+(r.empenhado||0),0), liquidado: dados.reduce((s,r)=>s+(r.liquidado||0),0), pago: dados.reduce((s,r)=>s+(r.pago||0),0) }
     : { orcada: dados.reduce((s,r)=>s+(r.orcada||0),0), prevista: dados.reduce((s,r)=>s+(r.prevista||0),0), mes: dados.reduce((s,r)=>s+(r.mes||0),0), total: dados.reduce((s,r)=>s+(r.total||0),0) };
-  
+
   let h = `<h2>Dados Salvos: ${ehDesp?'Despesa':'Receita'} — ${pm(p.mes)}/${p.ano}</h2>
     <p class="s">${dados.length} registros salvos no banco.</p>
     <div class="row">
@@ -645,7 +647,7 @@ function verPeriodoInline(chave, alvo) {
     </div>
     <div class="w" id="tabPerInline"></div>`;
   alvo.innerHTML = h;
-  
+
   const renderTab = () => {
     const q = (($('ftPerInline')||{}).value||'').toLowerCase();
     const L = q ? dados.filter(x => Object.values(x).join(' ').toLowerCase().includes(q)) : dados;
@@ -685,10 +687,10 @@ function telaBase() {
     const pacote = { versao:1, exportado_em:new Date().toISOString(), base:EST.base, configuracao:EST.cfg, dicionarios:EST.dic };
     baixarArquivo(`backup_orcamentario_${new Date().toISOString().slice(0,10)}.json`, JSON.stringify(pacote, null, 1));
   };
-  $('pn').querySelectorAll('[data-x]').forEach(b=>b.onclick=async()=>{ 
-    if(confirm('Tem certeza que deseja excluir permanentemente este período?')){ 
-      delete EST.base.per[b.dataset.x]; await gravarBase(); tela(); 
-    } 
+  $('pn').querySelectorAll('[data-x]').forEach(b=>b.onclick=async()=>{
+    if(confirm('Tem certeza que deseja excluir permanentemente este período?')){
+      delete EST.base.per[b.dataset.x]; await gravarBase(); tela();
+    }
   });
 }
 
@@ -698,6 +700,8 @@ function telaBase() {
 function telaFiltros() {
   EST.cfg.despesa = EST.cfg.despesa || {};
   if (!Array.isArray(EST.cfg.despesa.unidades)) EST.cfg.despesa.unidades = [];
+  EST.cfg.receita = EST.cfg.receita || {};
+  if (!Array.isArray(EST.cfg.receita.rubricas)) EST.cfg.receita.rubricas = [];
 
   let h = `<div class="card"><h2>Filtros e Agrupamentos</h2><div class="row">
     <button class="${EST.filtrosSel==='desp'?'p':''}" data-ft="desp">Temas de Despesa</button>
@@ -750,7 +754,20 @@ function telaFiltros() {
       <div class="w"><table><tr><th>Ordem</th><th>Nome da Rubrica</th><th>Regras</th><th>Ações</th></tr>`;
     rubricas.forEach((r)=>{
       const idx = EST.cfg.receita.rubricas.indexOf(r);
-      const det = r.tipo ? r.tipo : [...(r.prefixos||[]),...(r.codigos_exatos||[])].join(', ');
+      // ---- Coluna "Regras" descritiva ----
+      const partes = [];
+      if (r.tipo === 'por_fonte') {
+        partes.push(`Por Fonte: ${(r.fontes||[]).join(', ') || '⚠ sem fontes'}`);
+        if (r.prefixos?.length || r.codigos_exatos?.length) {
+          partes.push(`+ código (${[...(r.prefixos||[]),...(r.codigos_exatos||[])].join(', ')})`);
+        }
+      } else if (r.tipo) {
+        partes.push(r.tipo);
+      } else {
+        const cods = [...(r.prefixos||[]),...(r.codigos_exatos||[])];
+        partes.push(cods.length ? cods.join(', ') : '⚠ sem critério');
+      }
+      const det = partes.join(' · ');
       h += `<tr><td><input type="number" data-ordr="${idx}" value="${r.ordem??''}" style="width:60px"></td><td>${esc(r.nome)}</td><td style="white-space:normal;font-size:11px;max-width:300px">${esc(det)}</td><td><button data-edr="${idx}">Editar</button><button data-dupr="${idx}">Duplicar</button><button data-delr="${idx}" class="er">Excluir</button></td></tr>`;
     });
     h += '</table></div>';
@@ -762,9 +779,8 @@ function telaFiltros() {
   if (EST.filtrosSel === 'unid') {
     $('btnNovaUnidade').onclick = () => editarUnidade(-1);
     $('btnExpCfgU').onclick     = () => baixarArquivo('configuracao.json', JSON.stringify(EST.cfg, null, 1));
-    
+
     $('btnEditarUnidades').onclick = () => escanearUnidades();
-    // atenção: atributos HTML são minúsculos; dataset.delunid <-> data-delunid
     $('pn').querySelectorAll('[data-delunid]').forEach(b=>b.onclick=()=>excluirUnidade(+b.dataset.delunid));
   } else if (EST.filtrosSel === 'desp') {
     $('btnNovoTema').onclick = () => editarTema(-1);
@@ -810,6 +826,100 @@ function valoresUnicosReceita(campo) {
 }
 
 /* =========================================================================
+   8c. CASAMENTO DE RECEITA COM RUBRICA (usar nos relatórios)
+   ========================================================================= */
+/**
+ * Retorna true se o registro de receita `x` pertence à rubrica `rub`.
+ *
+ * Regras:
+ *  - Se a rubrica declara `fontes`, o registro precisa ter fonte na lista.
+ *  - Se a rubrica é `por_fonte` e NÃO tem prefixos/códigos, basta a fonte.
+ *  - Se tem prefixos/códigos, o código precisa bater (prefixo ou exato).
+ *  - Rubricas `residual_receita` são tratadas fora (pegam o que sobrar).
+ */
+function receitaCasaRubrica(x, rub) {
+  if (!rub) return false;
+  if (rub.tipo === 'residual_receita') return false;
+
+  // 1) filtro por fonte
+  if (Array.isArray(rub.fontes) && rub.fontes.length) {
+    const f = x.fonte == null ? null : parseInt(x.fonte, 10);
+    if (!rub.fontes.map(Number).includes(f)) return false;
+  } else if (rub.tipo === 'por_fonte') {
+    return false;
+  }
+
+  // 2) filtro por código
+  const temCodigo = (rub.prefixos && rub.prefixos.length) ||
+                    (rub.codigos_exatos && rub.codigos_exatos.length);
+  if (temCodigo) {
+    const cod = String(x.codigo || '');
+    if (rub.codigos_exatos?.includes(cod)) return true;
+    if (rub.prefixos?.some(p => cod.startsWith(p))) return true;
+    return false;
+  }
+
+  // 3) sem código: se tem fonte declarada, casou
+  return Array.isArray(rub.fontes) && rub.fontes.length > 0;
+}
+
+/**
+ * Agrega os registros de receita por rubrica, respeitando sinal, ordem e residual.
+ * Devolve [{ nome, ordem, sinal, orcada, prevista, anterior, mes, total, residual }]
+ */
+function agregarReceitaPorRubrica(registros, ano) {
+  const rubricas = [...((EST.cfg.receita && EST.cfg.receita.rubricas) || [])]
+    .filter(r => !r.a_partir_de || !ano || ano >= r.a_partir_de)
+    .sort((a,b) => (a.ordem||9999) - (b.ordem||9999));
+
+  const saida = rubricas
+    .filter(r => r.tipo !== 'residual_receita')
+    .map(r => ({
+      nome: r.nome, ordem: r.ordem || 9999, sinal: r.sinal === -1 ? -1 : 1,
+      orcada:0, prevista:0, anterior:0, mes:0, total:0, residual:false
+    }));
+
+  const usados = new Set();
+  for (const x of registros) {
+    for (let k = 0; k < rubricas.length; k++) {
+      const rub = rubricas[k];
+      if (rub.tipo === 'residual_receita') continue;
+      if (receitaCasaRubrica(x, rub)) {
+        const idx = saida.findIndex(s => s.nome === rub.nome);
+        if (idx >= 0) {
+          const s = saida[idx].sinal;
+          saida[idx].orcada   += s * (x.orcada   || 0);
+          saida[idx].prevista += s * (x.prevista || 0);
+          saida[idx].anterior += s * (x.anterior || 0);
+          saida[idx].mes      += s * (x.mes      || 0);
+          saida[idx].total    += s * (x.total    || 0);
+        }
+        usados.add(x);
+        break;
+      }
+    }
+  }
+
+  // Residual: pega o que sobrou
+  const residuais = rubricas.filter(r => r.tipo === 'residual_receita');
+  for (const rub of residuais) {
+    const agg = { nome: rub.nome, ordem: rub.ordem || 9999, sinal: rub.sinal === -1 ? -1 : 1,
+                  orcada:0, prevista:0, anterior:0, mes:0, total:0, residual:true };
+    for (const x of registros) {
+      if (usados.has(x)) continue;
+      agg.orcada   += (x.orcada   || 0);
+      agg.prevista += (x.prevista || 0);
+      agg.anterior += (x.anterior || 0);
+      agg.mes      += (x.mes      || 0);
+      agg.total    += (x.total    || 0);
+    }
+    saida.push(agg);
+  }
+
+  return saida;
+}
+
+/* =========================================================================
    9. MODAIS DE EDIÇÃO
    ========================================================================= */
 function modal(html) {
@@ -826,7 +936,7 @@ function editarTema(i) {
   const campos = ['unidade','subfuncao','atividade','programa','elemento','subelemento','fonte','funcao','acao'];
   const ops = ['=','<>','em','começa com','>','<'];
   const tipos = ['criterio','valor_fixo','residual','reservado_zero','total'];
-  
+
   const montarValorInput = (campo, valorAtual) => {
     const unicos = valoresUnicosDespesa(campo);
     let html = `<select data-k="valor" style="min-width:220px"><option value="">— selecione —</option>`;
@@ -931,9 +1041,20 @@ function excluirTema(i){ if (!confirm('Excluir este tema?')) return; EST.cfg.des
 
 /* --- Editar Rubrica (Receita) --- */
 function editarRubrica(i) {
-  const r = i>=0 ? JSON.parse(JSON.stringify(EST.cfg.receita.rubricas[i])) : {nome:'', prefixos:[], codigos_exatos:[], sinal:1, ordem: Math.max(0,...EST.cfg.receita.rubricas.map(x=>x.ordem||0))+1};
+  const r = i>=0
+    ? JSON.parse(JSON.stringify(EST.cfg.receita.rubricas[i]))
+    : { nome:'', prefixos:[], codigos_exatos:[], fontes:[], sinal:1,
+        ordem: Math.max(0,...EST.cfg.receita.rubricas.map(x=>x.ordem||0))+1 };
+
   const codigos = valoresUnicosReceita('codigo');
   const optCodigos = codigos.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+
+  // Fontes existentes na base de receita (números inteiros)
+  const fontesBase = valoresUnicosReceita('fonte')
+    .map(f => parseInt(f, 10))
+    .filter(Number.isFinite)
+    .sort((a,b) => a-b);
+  const fontesSelecionadas = new Set((r.fontes||[]).map(f => parseInt(f,10)));
 
   modal(`
     <h2>${i>=0?'Editar':'Nova'} Rubrica</h2>
@@ -954,13 +1075,62 @@ function editarRubrica(i) {
       <button id="rCodAdd">Adicionar aos "códigos exatos"</button>
     </div>
     <div class="row">
-      <label>Tipo Especial <select id="rTipo"><option value="">Normal</option><option value="residual_receita" ${r.tipo==='residual_receita'?'selected':''}>Residual (pega o que sobrar)</option><option value="por_fonte" ${r.tipo==='por_fonte'?'selected':''}>Por Fonte</option></select></label>
-      <label>Sinal <select id="rSinal"><option value="1" ${r.sinal!==-1?'selected':''}>Somar (+)</option><option value="-1" ${r.sinal===-1?'selected':''}>Subtrair (−)</option></select></label>
+      <label>Tipo Especial <select id="rTipo">
+        <option value="">Normal</option>
+        <option value="residual_receita" ${r.tipo==='residual_receita'?'selected':''}>Residual (pega o que sobrar)</option>
+        <option value="por_fonte" ${r.tipo==='por_fonte'?'selected':''}>Por Fonte</option>
+      </select></label>
+      <label>Sinal <select id="rSinal">
+        <option value="1" ${r.sinal!==-1?'selected':''}>Somar (+)</option>
+        <option value="-1" ${r.sinal===-1?'selected':''}>Subtrair (−)</option>
+      </select></label>
     </div>
+
+    <!-- Bloco de fontes, exibido só quando tipo = por_fonte -->
+    <div id="rWrapFontes" style="display:none;border:1px solid var(--bd);border-radius:6px;padding:12px;margin:10px 0;background:var(--card)">
+      <h3 style="margin-top:0">Fontes de recurso a filtrar</h3>
+      <p class="s" style="margin:0 0 8px">
+        Rubricas "Por Fonte" casam o registro pela <b>fonte</b> do balancete.
+        Se você também preencher prefixos/códigos acima, o registro precisará casar <b>fonte E código</b>.
+        Deixe prefixos/códigos vazios para capturar <b>toda a receita da(s) fonte(s)</b> selecionada(s).
+      </p>
+      ${fontesBase.length
+        ? `<div id="rListaFontes" class="row" style="gap:14px;margin:0">
+             ${fontesBase.map(f => `
+               <label style="display:inline-flex;align-items:center;gap:6px;font-weight:500">
+                 <input type="checkbox" class="chk-fonte" value="${f}" ${fontesSelecionadas.has(f)?'checked':''}>
+                 Fonte ${f}
+               </label>`).join('')}
+           </div>
+           <div class="row" style="margin:8px 0 0">
+             <button type="button" id="rFontesTodas" style="font-size:12px">Marcar todas</button>
+             <button type="button" id="rFontesNenhuma" style="font-size:12px">Desmarcar todas</button>
+           </div>`
+        : `<p class="er" style="margin:0">Nenhuma fonte de receita encontrada na base. Importe um balancete de receita primeiro ou digite manualmente abaixo.</p>`}
+      <div class="row" style="margin:8px 0 0">
+        <label style="flex:1;font-size:12px">
+          Fontes manuais (separadas por vírgula, ex.: 1,2)
+          <input id="rFontesManual" value="${(r.fontes||[]).join(',')}" style="width:100%">
+        </label>
+      </div>
+    </div>
+
     <div class="row"><label>Vigência a partir de (ano) <input id="rDesde" type="number" value="${r.a_partir_de||''}" style="width:90px"></label></div>
     <div class="row" style="margin-top:20px"><button class="p" id="rSalvar">Salvar Rubrica</button><button id="rCancelar">Cancelar</button></div>
   `);
 
+  // Mostrar/ocultar o bloco de fontes conforme o tipo
+  const atualizarVisibilidadeFontes = () => {
+    $('rWrapFontes').style.display = $('rTipo').value === 'por_fonte' ? '' : 'none';
+  };
+  $('rTipo').onchange = atualizarVisibilidadeFontes;
+  atualizarVisibilidadeFontes();
+
+  // Botões "marcar/desmarcar todas"
+  if ($('rFontesTodas'))   $('rFontesTodas').onclick   = () => document.querySelectorAll('.chk-fonte').forEach(c => c.checked = true);
+  if ($('rFontesNenhuma')) $('rFontesNenhuma').onclick = () => document.querySelectorAll('.chk-fonte').forEach(c => c.checked = false);
+
+  // Adicionar código da base aos "códigos exatos"
   $('rCodAdd').onclick = () => {
     const cod = $('rCodPick').value;
     if (!cod) return;
@@ -971,35 +1141,73 @@ function editarRubrica(i) {
     }
   };
 
+  // Salvar
   $('rSalvar').onclick = async () => {
     const nome = $('rNome').value.trim(); if (!nome) return alert('Nome obrigatório.');
+    const tipo = $('rTipo').value;
+
     const novo = {
-      nome, prefixos:$('rPref').value.split('\n').map(x=>x.trim()).filter(Boolean),
-      codigos_exatos:$('rCod').value.split('\n').map(x=>x.trim()).filter(Boolean),
-      sinal:+$('rSinal').value, ordem:+$('rOrdem').value||r.ordem
+      nome,
+      prefixos: $('rPref').value.split('\n').map(x=>x.trim()).filter(Boolean),
+      codigos_exatos: $('rCod').value.split('\n').map(x=>x.trim()).filter(Boolean),
+      sinal: +$('rSinal').value,
+      ordem: +$('rOrdem').value || r.ordem
     };
-    const tipo = $('rTipo').value; if (tipo) novo.tipo = tipo;
+    if (tipo) novo.tipo = tipo;
+
+    // Coletar fontes
+    if (tipo === 'por_fonte') {
+      const marcadas = [...document.querySelectorAll('.chk-fonte:checked')].map(c => +c.value);
+      const manuais  = $('rFontesManual').value
+        .split(',')
+        .map(x => parseInt(x.trim(), 10))
+        .filter(Number.isFinite);
+      novo.fontes = [...new Set([...marcadas, ...manuais])].sort((a,b)=>a-b);
+
+      if (!novo.fontes.length) {
+        return alert('Para rubrica "Por Fonte", selecione ao menos uma fonte de recurso.');
+      }
+
+      if (novo.prefixos.length || novo.codigos_exatos.length) {
+        const ok = confirm(
+          'Esta rubrica "Por Fonte" também tem prefixos/códigos preenchidos.\n\n' +
+          'O registro só casará se a FONTE estiver na lista E o CÓDIGO bater.\n\n' +
+          'Deseja continuar (interseção) ou voltar e ajustar?\n\n' +
+          'OK = continuar com interseção · Cancelar = voltar e ajustar'
+        );
+        if (!ok) return;
+      }
+    } else {
+      delete novo.fontes;
+    }
+
     const desde = +$('rDesde').value; if (desde) novo.a_partir_de = desde;
-    if (i>=0) EST.cfg.receita.rubricas[i] = novo; else EST.cfg.receita.rubricas.push(novo);
+
+    if (i>=0) EST.cfg.receita.rubricas[i] = novo;
+    else       EST.cfg.receita.rubricas.push(novo);
+
     await gravarConfig(); fecharModal(); telaFiltros();
   };
+
   $('rCancelar').onclick = fecharModal;
 }
-function duplicarRubrica(i){ const r = JSON.parse(JSON.stringify(EST.cfg.receita.rubricas[i])); r.nome += ' (cópia)'; r.ordem = Math.max(0, ...EST.cfg.receita.rubricas.map(x=>x.ordem||0)) + 1; EST.cfg.receita.rubricas.push(r); gravarConfig().then(telaFiltros); }
+function duplicarRubrica(i){
+  const r = JSON.parse(JSON.stringify(EST.cfg.receita.rubricas[i]));
+  r.nome += ' (cópia)';
+  r.ordem = Math.max(0, ...EST.cfg.receita.rubricas.map(x=>x.ordem||0)) + 1;
+  EST.cfg.receita.rubricas.push(r);
+  gravarConfig().then(telaFiltros);
+}
 function excluirRubrica(i){ if (!confirm('Excluir rubrica?')) return; EST.cfg.receita.rubricas.splice(i,1); gravarConfig().then(telaFiltros); }
 
 /* =========================================================================
-   9b. De/Para de Unidades — Helpers e Criar Novo
-   Regras: (1) cada unidade pertence a UM único apelido; mover de um apelido
-   para outro é permitido, mas exige confirmação. (2) não pode haver dois
-   apelidos iguais (comparação sem acento/caixa).
+   9b. De/Para de Unidades
    ========================================================================= */
 function nomesDaUnidade(u) {
   return (u.nomes_no_sistema || [])
     .map(n => typeof n === 'string' ? n : (n.nome || n.nome_unidade || ''))
     .filter(Boolean);
 }
-// Retorna o apelido ao qual a unidade já está vinculada (ou null).
 function apelidoDaUnidade(nome, ignorarIdx = -1) {
   const k = nomeNorm(nome);
   const us = EST.cfg.despesa.unidades || [];
@@ -1030,12 +1238,10 @@ function editarUnidade(idx) {
 
   let vinculados = [...nomesAtuais];
 
-  // Rótulo que indica quando o nome já pertence a outro apelido
   const rotulo = v => {
     const outro = apelidoDaUnidade(v, idxProprio);
     return outro ? `${v}  (já em "${outro}")` : v;
   };
-  // Alerta quando a unidade já está em outro apelido; permite mover se confirmado
   const podeVincular = nome => {
     const outro = apelidoDaUnidade(nome, idxProprio);
     if (!outro) return true;
@@ -1144,7 +1350,6 @@ function editarUnidade(idx) {
     }
     if (!vinculados.length) return alert('Vincule pelo menos um nome.');
 
-    // Unidades movidas (já confirmadas) saem dos outros apelidos
     const chaves = new Set(vinculados.map(nomeNorm));
     EST.cfg.despesa.unidades.forEach((o, j) => {
       if (j === idxProprio) return;
@@ -1178,12 +1383,8 @@ function excluirUnidade(i) {
 
 /* =========================================================================
    9c. EDITAR DE/PARA (botão "Editar" no topo da aba)
-   Lista todas as unidades encontradas nos balancetes e permite escolher o
-   apelido de cada uma. Cada unidade tem um único apelido (um <select> por
-   linha); trocar de apelido pede confirmação.
    ========================================================================= */
 function escanearUnidades() {
-  // 1. Coleta todos os nomes de unidade importados
   const todos = new Set();
   for (const p of Object.values(EST.base.per)) {
     if (p.tipo !== 'desp') continue;
@@ -1194,10 +1395,9 @@ function escanearUnidades() {
   const nomes = [...todos].sort((a,b)=>a.localeCompare(b,'pt-BR'));
 
   const unidades = EST.cfg.despesa.unidades || [];
-  const apelidos = unidades.map(u => u.apelido);           // lista local (inclui novos criados no modal)
+  const apelidos = unidades.map(u => u.apelido);
   const apelidosOriginais = new Set(apelidos);
 
-  // 2. Mapeia o que já está vinculado
   const vinculados = new Map();
   for (const u of unidades) {
     for (const nomeReal of nomesDaUnidade(u)) vinculados.set(nomeNorm(nomeReal), u.apelido);
@@ -1210,7 +1410,6 @@ function escanearUnidades() {
 
   const celulaHtml = ap => ap ? `<span class="ok">${esc(ap)}</span>` : '<span class="wn">não vinculado</span>';
 
-  // 3. Monta as linhas da tabela
   let htmlLinhas = '';
   nomes.forEach((nome, i) => {
     const ap = vinculados.get(nomeNorm(nome));
@@ -1242,7 +1441,6 @@ function escanearUnidades() {
   }
   $('eCancelar').onclick = fecharModal;
 
-  // 4. Comportamento dos selects (alerta de troca e criação de apelido sem duplicar)
   const todosSelects = () => [...document.querySelectorAll('#tabEscaneamento .sel-apelido')];
   todosSelects().forEach(sel => {
     sel.dataset.prev = sel.value;
@@ -1268,7 +1466,6 @@ function escanearUnidades() {
         alvo = novo;
       }
 
-      // A unidade já estava vinculada a outro apelido -> alerta, mas permite mover
       if (alvo && prev && alvo !== prev) {
         const ok = confirm(`A unidade "${nome}" já está vinculada ao apelido "${prev}".\n\nUma unidade só pode pertencer a um apelido. Deseja movê-la para "${alvo}"?`);
         if (!ok) { sel.value = prev; return; }
@@ -1279,9 +1476,7 @@ function escanearUnidades() {
     };
   });
 
-  // 5. Salvar mapeamentos
   $('eSalvar').onclick = async () => {
-    // apelido -> (nome normalizado -> nome)
     const mapa = new Map();
     const origPorAp = new Map();
     for (const u of unidades) {
@@ -1294,7 +1489,7 @@ function escanearUnidades() {
       const nome = sel.dataset.nome;
       const alvo = sel.value;
       const k = nomeNorm(nome);
-      for (const m of mapa.values()) m.delete(k);   // garante um único apelido por unidade
+      for (const m of mapa.values()) m.delete(k);
       if (!alvo || alvo === '__novo__') continue;
       if (!mapa.has(alvo)) mapa.set(alvo, new Map());
       mapa.get(alvo).set(k, nome);
@@ -1359,8 +1554,9 @@ function telaConfig() {
     </div>
   </div>`;
   $('pn').innerHTML = h;
-  
+
   $('cSalvarGeral').onclick = async () => {
+    c.geral = c.geral || {};
     c.geral.nome_orgao = $('cNome').value.trim();
     c.geral.municipio = $('cMun').value.trim();
     await gravarConfig(); alert('Configurações salvas.');
