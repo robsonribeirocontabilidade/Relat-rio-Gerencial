@@ -41,16 +41,38 @@ DSP.matriz = (v, ano, tema) => {
   }
   return mapa;
 };
+
 DSP.matrizPg = (v, ano, tema) => {
   const mapa = DSP.matriz(v, ano, tema);
   const un = [...DSP.ordem()];
   if (mapa['(sem de/para)'] && mapa['(sem de/para)'].some(x => x)) un.push('(sem de/para)');
-  const rows = un.map(u => { const s = mapa[u] || Array(12).fill(0); return { c:[esc(u), ...s.map(x => AC(x)), AC(sum(s))] }; });
-  const tot = ar12(m => sum(un, u => (mapa[u]||[])[m-1] || 0));
-  rows.push({ k:'b', c:['TOTAL', ...tot.map(x => AC(x)), AC(sum(tot))] });
-  const cap = tema ? `${DSP.suf(v)} — ${ano}` : `${DSP.suf(v)} — ${ano}`;
-  const tab = RT([_cap(cap, 14), ['UNIDADE', ...MC, 'TOTAL']], rows, 't-dsp mx');
-  DSP.pg(tema ? tema.nome.toUpperCase() : 'DESPESAS POR UNIDADE', tab, rows);
+  
+  // Valores como texto simples (sem o "contábil" flex), para alinhar à direita sem estourar a célula
+  const num = x => Math.abs(x||0) < 0.005 ? '-' : nf(ST.arr ? Math.round(x) : x, ST.arr ? 0 : 2);
+  const series = un.map(u => mapa[u] || Array(12).fill(0));
+  const tot = ar12(m => sum(series, s => s[m-1]));
+  const linhas = [...series, tot].map(s => [...s.map(num), num(sum(s))]);
+  const rows = [...un.map(esc), 'TOTAL'].map((nome, i) => ({ k: i === un.length ? 'b' : '', c:[nome, ...linhas[i]] }));
+
+  // Fonte calculada pelo maior número, para garantir que caiba na coluna (largura útil: 269mm)
+  const LARG = 269, COL = { nome:12, mes:6.6, total:8.8 };           // % da tabela
+  const em = t => [...t].reduce((s,c) => s + (c==='.' || c===',' ? .278 : c==='-' ? .333 : .556), 0);
+  const cabe = (textos, pct) => (LARG*pct/100 - 1.8) / (Math.max(...textos.map(em)) * 0.3528);   // em pt
+  const fonte = Math.min(7,
+    cabe(linhas.flatMap(l => l.slice(0,12)), COL.mes),
+    cabe(linhas.map(l => l[12]), COL.total));
+
+  const css = `<style>
+    .rt.t-dsp.mtz{table-layout:fixed;width:100%;min-width:0}
+    .rt.t-dsp.mtz td,.rt.t-dsp.mtz th{padding:1px 2px}
+    .rt.t-dsp.mtz td{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+    .rt.t-dsp.mtz td:first-child{text-align:left;white-space:normal;line-height:1.1}
+  </style>`;
+  const cols = `<colgroup><col style="width:${COL.nome}%">${`<col style="width:${COL.mes}%">`.repeat(12)}<col style="width:${COL.total}%"></colgroup>`;
+  const tab = RT([_cap(`${DSP.suf(v)} — ${ano}`, 14), ['UNIDADE', ...MC, 'TOTAL']], rows, 't-dsp mtz')
+    .replace(/^<table([^>]*)>/, `<table$1 style="font-size:${fonte.toFixed(2)}pt">${cols}`);
+
+  DSP.pg(tema ? tema.nome.toUpperCase() : 'DESPESAS POR UNIDADE', tab ? css + tab : '', rows);
 };
 
 /* ---------- RESUMO POR TEMA ---------- */
@@ -111,7 +133,7 @@ DSP.comparativoSec = (v, a, P, M) => {
 DSP.temaUnidade = (v, tema, a, P, M) => {
   const f = DSP.fontes(v);
   const mapa = new Map();
-  const anosGrafico = [P-1, P, a, a+1]; // 2023, 2024, 2025, 2026
+  const anosGrafico = [a-3, a-2, P, a]; // ex.: 2023, 2024, 2025, 2026
   
   const get = u => { 
     if (!mapa.has(u)) {
@@ -149,8 +171,10 @@ DSP.temaUnidade = (v, tema, a, P, M) => {
   }
 
   // Filtra apenas as unidades que têm dados (para não gerar linhas vazias)
-  const nomes = DSP.ordem().filter(u => mapa.has(u));
-  if (mapa.has('(sem de/para)')) nomes.push('(sem de/para)');
+  const todas = DSP.ordem().filter(u => mapa.has(u));
+  if (mapa.has('(sem de/para)')) todas.push('(sem de/para)');
+  // Na tabela entram só as unidades com valor nos dois anos comparados (evita linhas zeradas)
+  const nomes = todas.filter(u => mapa.get(u).tot[P] || mapa.get(u).tot[a]);
   
   if (!nomes.length) return; // Não gera a página se não houver dados
 
@@ -192,7 +216,7 @@ DSP.temaUnidade = (v, tema, a, P, M) => {
     [
       { t:String(P), cs:2 },
       { t:String(a), cs:2 },
-      { t:'Variação 2025/2026', cs:2 }
+      { t:`Variação ${P}/${a}`, cs:2 }
     ],
     [
       'Total', mes_, 
@@ -202,24 +226,32 @@ DSP.temaUnidade = (v, tema, a, P, M) => {
   ];
 
   // Gera a tabela com a classe 't-dsp' (verde)
-  const tab = RT(header, rows, 't-dsp');
+  const tab = RT(header, rows, 't-dsp full');
+  if (!tab) return;
 
   // Monta o gráfico (4 séries de anos, mês a mês)
   const ser = anosGrafico.map((ano, i) => ({
     n: String(ano),
     c: ['#5b9bd5', '#ed7d31', '#a5a5a5', '#ffc000'][i],
-    v: ar12(m => sum(nomes, u => mapa.get(u).serieAno[ano][m-1] || 0))
+    v: ar12(m => sum(todas, u => mapa.get(u).serieAno[ano][m-1] || 0))
   }));
 
-  const chart = chartXL(MC, ser, `${tema.nome.toUpperCase()} - ${DSP.suf(v)}`, 'R$ ', { tabela: false });
+  // Layout vertical: tabela em largura total e gráfico ocupando a altura que sobrar (medidas em mm)
+  const LARG = 269, AREA = 160, VAO = 4, MIN_GRAF = 65, MAX_GRAF = 115;
+  const altTab = 15 + rows.length * 4.2;              // cabeçalho + linhas
+  const sobra = AREA - altTab - VAO;
+  const junto = sobra >= MIN_GRAF;                    // senão, o gráfico vai para a página seguinte
+  const altGraf = junto ? Math.min(sobra, MAX_GRAF) : 140;
+  const chart = chartXL(MC, ser, `${tema.nome.toUpperCase()} - ${DSP.suf(v)}`, 'R$ ',
+    { w:1000, h:Math.round(altGraf * 1000 / LARG) });
+  const graf = `<div style="margin-top:${VAO}mm">${chart}</div>`;
 
-  // Junta tabela e gráfico na mesma página
-  const html = tab ? `<div class="blk wide">
-    <div>${tab}</div>
-    <div>${chart}</div>
-  </div>` : '';
-
-  DSP.pg(tema.nome.toUpperCase(), html, rows);
+  const titulo = tema.nome.toUpperCase();
+  if (junto) DSP.pg(titulo, tab + graf, rows);
+  else {
+    DSP.pg(titulo, tab, rows);
+    if (chart) DSP.pg(titulo, graf, rows);
+  }
 };
 
 /* ---------- TOTAL DE GASTOS (ou GASTOS POR TEMA): recurso próprio e outras fontes na mesma página ---------- */
