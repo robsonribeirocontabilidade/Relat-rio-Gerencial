@@ -987,9 +987,15 @@ async function iniciarRelatorio(def) {
         const pg = pgs[k], i = pg.querySelector('.in');
         if (!i || i.classList.contains('cv') || pg.classList.contains('zfix')) continue;   /* zfix: página com zoom fixo próprio (ex.: Resumo/Variação de receitas) */
         if (k % 3 === 0) await tick(`Ajustando páginas (${k+1}/${pgs.length})…`, 90 + 10*k/pgs.length);
-        let z = 1;
-        while (i.scrollHeight > pg.clientHeight-26 && z > 0.65) { z -= 0.02; i.style.zoom = z.toFixed(2); }
-        if (i.scrollHeight > pg.clientHeight-26) aviso(`${ST.sub}: conteúdo ainda ultrapassa a página após zoom mínimo.`);
+        /* v14: mede a altura natural (zoom 1) uma única vez e calcula o zoom exato.
+           O laço antigo olhava scrollHeight COM zoom aplicado no próprio .in, que não diminui
+           → sempre caía no piso e/ou não garantia que coubesse. */
+        i.style.zoom = 1;
+        const nat = i.scrollHeight, disp = pg.clientHeight - 26;
+        let z = nat > disp ? Math.floor(disp / nat * 100) / 100 : 1;
+        z = Math.max(0.45, z);
+        if (z < 1) i.style.zoom = z.toFixed(2);
+        if (nat * z > disp + 1) aviso(`${ST.sub}: conteúdo ainda ultrapassa a página após zoom mínimo.`);
       }
     }
     msg(ST.pgs.length+' página(s) A4 paisagem'+(ST.avisos.length?' · ⚠ '+ST.avisos.join(' · '):''));
