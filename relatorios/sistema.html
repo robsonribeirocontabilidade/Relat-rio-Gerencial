@@ -1,0 +1,1434 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sistema Orçamentário</title>
+<style>
+:root{--bg:#fff;--fg:#1c1c1c;--mu:#666;--bd:#d9d9d9;--ac:#1b5e9e;--ok:#17803d;--er:#b3261e;--wn:#9a6700;--card:#f6f7f8}
+@media(prefers-color-scheme:dark){:root{--bg:#161718;--fg:#ececec;--mu:#9a9a9a;--bd:#3a3c3f;--ac:#6fb0ee;--ok:#5fcf84;--er:#ff8a80;--wn:#e3b341;--card:#202224}}
+*{box-sizing:border-box}
+body{font:14px system-ui,sans-serif;background:var(--bg);color:var(--fg);margin:0;padding:16px;max-width:1400px;margin:auto}
+h1{font-size:22px;margin:0 0 4px;color:var(--ac)}h2{font-size:16px;margin:14px 0 6px}h3{font-size:14px;margin:10px 0 4px}
+p.s{color:var(--mu);margin:0 0 12px;font-size:13px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:10px 0}
+input,select,textarea,button{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--bd);border-radius:6px;padding:8px 12px;transition:all 0.2s}
+input:focus, select:focus { outline: none; border-color: var(--ac); box-shadow: 0 0 0 2px rgba(27,94,158,0.2); }
+button{cursor:pointer;font-weight:500}button.p{background:var(--ac);color:#fff;border-color:var(--ac)}button.p:hover{opacity:0.9}
+button.t.on{border-color:var(--ac);color:var(--ac);font-weight:600;background:rgba(27,94,158,0.05)}
+button:disabled{opacity:.5;cursor:not-allowed}
+.w{overflow:auto;max-height:520px;border:1px solid var(--bd);border-radius:6px;margin:8px 0}
+table{border-collapse:collapse;width:100%;font-size:12px}
+th,td{padding:8px 10px;border-bottom:1px solid var(--bd);white-space:nowrap;text-align:left}
+th{position:sticky;top:0;background:var(--card);font-weight:600;z-index:10}
+td.n{text-align:right;font-variant-numeric:tabular-nums}
+tr.tot td{font-weight:700;background:var(--card)}
+.ok{color:var(--ok)}.er{color:var(--er)}.wn{color:var(--wn)}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:16px;margin:12px 0;box-shadow: 0 1px 3px rgba(0,0,0,0.05)}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:16px 0}
+.g .c{background:var(--bg);border:1px solid var(--bd);border-radius:6px;padding:12px;text-align:center}
+.g .c b{display:block;font-size:20px;color:var(--ac);margin-bottom:4px}
+.g .c span{color:var(--mu);font-size:12px;font-weight:500}
+#st{color:var(--mu);font-size:12px;margin-left:auto}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:flex-start;justify-content:center;z-index:1000;padding:20px;overflow:auto}
+.modal>div{background:var(--bg);border-radius:8px;padding:24px;max-width:960px;width:100%;margin:auto;box-shadow: 0 10px 25px rgba(0,0,0,0.2)}
+details summary{cursor:pointer;color:var(--mu);font-size:12px;margin:6px 0}
+pre{white-space:pre-wrap;font-size:11px;background:var(--card);padding:8px;border-radius:6px;overflow:auto}
+.nav-tabs { display: flex; gap: 4px; border-bottom: 2px solid var(--bd); margin-bottom: 16px; }
+.nav-tabs button { border: none; background: none; padding: 10px 20px; border-bottom: 3px solid transparent; margin-bottom: -2px; border-radius: 0; color: var(--mu); font-weight: 600; }
+.nav-tabs button:hover { color: var(--fg); background: var(--card); }
+.nav-tabs button.on { color: var(--ac); border-bottom-color: var(--ac); background: none; }
+</style>
+</head>
+<body>
+
+<h1>Sistema Orçamentário</h1>
+<p class="s">Importação, base consolidada, filtros e geração de relatórios gerenciais.</p>
+
+<div class="row" style="background:var(--card);padding:12px;border-radius:8px;border:1px solid var(--bd)">
+  <label>Ano anterior <input id="anoAnt" type="number" style="width:100px"></label>
+  <label>Ano vigente <input id="anoVig" type="number" style="width:100px"></label>
+  <button id="salvarAnos" class="p">Salvar anos</button>
+  <span id="st"></span>
+</div>
+
+<div class="nav-tabs">
+  <button class="t" data-t="inicio">Início</button>
+  <button class="t" data-t="importar">Importar</button>
+  <button class="t" data-t="base">Base de Dados</button>
+  <button class="t" data-t="filtros">Filtros</button>
+  <button class="t" data-t="relatorios">Relatórios</button>
+  <button class="t" data-t="config">Configurações</button>
+</div>
+
+<div id="pn"></div>
+<div id="modalHost"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script>
+/* =========================================================================
+   0. UTIL E PERSISTÊNCIA (INDEXEDDB)
+   ========================================================================= */
+const $ = id => document.getElementById(id);
+const esc = s => String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fm = v => (v==null||isNaN(v))?'–':Number(v).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+const fmPct = v => (v==null||isNaN(v))?'–':(Number(v)*100).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})+'%';
+const pm = n => String(n).padStart(2,'0');
+const norm = s => String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toUpperCase();
+const nomeNorm = s => String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ').trim().toUpperCase();
+
+const DB_NAME = 'sist_orc_db';
+const DB_STORE = 'dados';
+
+async function idbGet(key) {
+  return new Promise((resolve) => {
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = e => e.target.result.createObjectStore(DB_STORE);
+    req.onsuccess = e => {
+      const db = e.target.result;
+      if (!db.objectStoreNames.contains(DB_STORE)) return resolve(null);
+      const tx = db.transaction(DB_STORE, 'readonly');
+      const getReq = tx.objectStore(DB_STORE).get(key);
+      getReq.onsuccess = () => resolve(getReq.result);
+      getReq.onerror = () => resolve(null);
+    };
+    req.onerror = () => resolve(null);
+  });
+}
+
+async function idbSet(key, val) {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = e => e.target.result.createObjectStore(DB_STORE);
+    req.onsuccess = e => {
+      const db = e.target.result;
+      const tx = db.transaction(DB_STORE, 'readwrite');
+      const putReq = tx.objectStore(DB_STORE).put(val, key);
+      putReq.onsuccess = () => resolve(true);
+      putReq.onerror = (err) => reject(err);
+    };
+    req.onerror = (err) => reject(err);
+  });
+}
+
+const lsGet = k => { try { return JSON.parse(localStorage.getItem(k)||'null'); } catch(e){ return null; } };
+async function lsSet(k, v) {
+  try { localStorage.setItem(k, JSON.stringify(v)); } catch(e) { console.warn('localStorage cheio, fallback IDB.'); }
+  await idbSet(k, v);
+}
+
+const LS = { cfg:'sist_orc_cfg', dic:'sist_orc_dic', base:'sist_orc_base', anos:'sist_orc_anos' };
+
+/* =========================================================================
+   1. UTILITÁRIOS DO PARSER
+   ========================================================================= */
+const num = s => {
+  if (s==null) return null;
+  s = String(s).replace(/[\s\u00a0]|R\$/g,'');
+  if (s==='') return null;
+  let n=1;
+  if (/^\(.*\)$/.test(s)) { s=s.slice(1,-1); n=-1; }
+  else if (/-$/.test(s)) { s=s.slice(0,-1); n=-1; }
+  if (/^-?\d{1,3}(,\d{3})+\.\d+$/.test(s) || /^-?\d{1,3}(,\d{3}){2,}$/.test(s)) return n*parseFloat(s.replace(/,/g,'')); 
+  if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) return n*parseFloat(s.replace(/\./g,'').replace(',','.'));
+  if (/^-?\d+([.,]\d+)?$/.test(s)) return n*parseFloat(s.replace(',','.'));
+  return null;
+};
+const reN=/^\d\.\d\.\d{2}\.\d{2}$/, reA=/^\d{2}\.\d{3}\.\d{4}\.\d{4}$/, reU=/^\d{2}\.\d{2}\.\d{2}$/, reUO=/^\d{2}\.\d{2}$/, reO=/^\d{2}$/, reR=/^\d{4}\.\d{2}\.\d\.\d\.\d{2}\.\d{2}$/;
+const grid = t => {
+  const rows=[]; let r=[], c='', q=false;
+  const pc=()=>{ r.push(c.replace(/\s*[\r\n]+\s*/g,' ').trim()); c=''; };
+  for (let i=0;i<t.length;i++) {
+    const h=t[i];
+    if (q) { if (h==='"') { if (t[i+1]==='"') { c+='"'; i++; } else q=false; } else c+=h; }
+    else if (h==='"' && c==='') q=true;
+    else if (h==='\t') pc();
+    else if (h==='\n' || h==='\r') { if (h==='\r'&&t[i+1]==='\n') i++; pc(); rows.push(r); r=[]; }
+    else c+=h;
+  }
+  pc(); rows.push(r);
+  return rows.filter(x=>x.some(y=>y!==''));
+};
+const findBase = (rows,f) => { for (const r of rows) { const i=r.findIndex(f); if (i>=0) return i; } return 0; };
+const fonteVal = v => { const m=/^(\d{1,2})(?:[.,]0+)?$/.exec(String(v||'').trim()); return m?String(parseInt(m[1],10)):null; };
+const fonteScan = (r,b,a,z) => { for (let k=a;k<=z;k++) { const f=fonteVal(r[b+k]); if (f!==null) return f; } return null; };
+const close = (a,b,t=0.011) => Math.abs(a-b)<t;
+const sum = (a,f) => a.reduce((s,x)=>s+f(x),0);
+const chk = (l,ok,label,detail) => l.push({ok,label,detail:detail||''});
+const isTotal = r => r.findIndex(c=>norm(c)==='TOTAL ORCAMENTARIO');
+
+/* =========================================================================
+   2. PARSERS
+   ========================================================================= */
+function parseDespesaV8(text,opt){
+ opt=opt||{};
+ const rows=grid(text),base=findBase(rows,c=>reN.test(c)||reA.test(c));
+ const V=r=>{const v=[];for(let k=6;k<22;k++)v.push(num(r[base+k])||0);return v;};
+ let uoC='',urC='',orgC='',acC='',acD='',un='',ur='',fs='Função/Sub-Função',at='Atividade',el='Elemento',sb='Sub-Elemento',ft='',nat=null,total=null,diag='';
+ const xt=nc=>({orgao_cod:orgC,uo_cod:uoC,ur_cod:urC,acao_cod:acC,acao_desc:acD,funcao:acC.slice(0,2),subfuncao_cod:acC.slice(3,6),programa:acC.slice(7,11),categoria:nc[0]||'',grupo:nc[2]||'',modalidade:nc.slice(4,6)});
+ const seen=new Set(),rec=[],nats=[],semFonte=[],dois=[];let fr='';
+ for(const r of rows){const code=r[base]||'',desc=r[base+1]||'',s=r[base+3]||'';
+  const isN=reN.test(code),isA=reA.test(code),isUO=reUO.test(code),isS=reO.test(code);
+  if(isUO){un=desc;uoC=code;} if(reU.test(code)){ur=code+' '+desc;urC=code;} if(isS&&!nat)orgC=code;
+  if(isA){fs=code.slice(0,6);at=code.slice(12,16);acC=code;acD=desc;} if(isN)el=code.slice(7,9); if(isS)sb=code; if(isN){const f=fonteScan(r,base,2,5);fr='';if(f===null)semFonte.push(code+' ficha '+(r[base+5]||'?'));else{fr=f;if(f.length===1||!opt.carry2d)ft=f;else dois.push({real:f,aplicada:ft,ficha:r[base+5]||'?'});if(f.length>1&&!opt.carry2d)dois.push({real:f,aplicada:f,ficha:r[base+5]||'?'});}}else if(fonteVal(s)!==null&&(s.length===1||!opt.carry2d))ft=fonteVal(s);
+  const key=at+';'+el,first=!seen.has(key);seen.add(key);
+  if(isN){const v=V(r);nat={code,desc,ficha:r[base+5]||'',v,subs:[]};nats.push(nat);
+   rec.push({unidade:un,dot_ini:first?v[0]:0,dot_atu:first?v[2]:0,funcao_subfuncao:fs,atividade:at,elemento:el,subelemento:'',fonte:ft,empenhado:0,liquidado:0,pago:0,dot_ini_bal:v[0],dot_atu_bal:v[2],tipo:'Dotação',natureza:code,ficha:nat.ficha,descricao:desc,unid_resp:ur,chave:key,conta_dotacao:first?'Sim':'Não',fonte_real:fr,...xt(code)});}
+  else if(isS){const v=V(r);if(nat)nat.subs.push({v});
+   if(v[5]||v[9]||v[13])rec.push({unidade:un,dot_ini:0,dot_atu:0,funcao_subfuncao:fs,atividade:at,elemento:el,subelemento:sb,fonte:ft,empenhado:v[5],liquidado:v[9],pago:v[13],dot_ini_bal:0,dot_atu_bal:0,tipo:'Execução',natureza:nat?nat.code:'',ficha:nat?nat.ficha:'',descricao:desc,unid_resp:ur,chave:key,conta_dotacao:'',fonte_real:fr,...xt(nat?nat.code:'')});}
+  else if(isA||isUO||reU.test(code))nat=null;
+  else if(code||desc){nat=null;}
+  const ti=isTotal(r);if(ti>=0){const pv=V(r);total=pv.some(x=>x)?pv:r.slice(ti+1).map(num).filter(x=>x!==null);}}
+ const checks=[];
+ return {rec,checks,stats:{},diag};
+}
+
+function xlsParaTexto(X, wb, opts = {}) {
+  const nome = opts.aba || wb.SheetNames.find(n => wb.Sheets[n]['!ref']) || wb.SheetNames[0];
+  const ws = wb.Sheets[nome];
+  const ref = X.utils.decode_range(ws['!ref']);
+  const totalCols = ref.e.c + 1;
+  const rows = [];
+  for (let r = 0; r <= ref.e.r; r++) {
+    const linha = [];
+    for (let c = 0; c < totalCols; c++) {
+      const cell = ws[X.utils.encode_cell({ r, c })];
+      let v = '';
+      if (cell) {
+        if (cell.t === 'n') v = cell.v;
+        else if (cell.t === 'd') v = cell.w || cell.v;
+        else v = cell.v != null ? String(cell.v) : '';
+      }
+      linha.push(v);
+    }
+    rows.push(linha);
+  }
+  const f = c => typeof c === 'number' ? (Number.isInteger(c) ? String(c) : c.toFixed(2)) : String(c).replace(/[\t\r\n]+/g, ' ');
+  return { nome, n: rows.length, texto: rows.map(r => r.map(f).join('\t')).join('\n') };
+}
+
+function parseReceitaV8(texto) {
+  const rows = grid(texto);
+  if (!rows.length) throw new Error('Planilha vazia.');
+  let colCodigo = 1, colDesc = 2, colFonte = 8, colOrcada = 9, colPrevista = 11, colAnterior = 13, colMes = 15, colTotal = 17;
+  let headerRow = -1;
+  for (let i = 0; i < Math.min(10, rows.length); i++) {
+    const linha = rows[i].map(c => norm(c));
+    if (linha.some(c => c === 'CODIGO') && linha.some(c => c === 'DESCRICAO')) { headerRow = i; break; }
+  }
+  if (headerRow >= 0) {
+    const H = rows[headerRow].map(c => norm(c));
+    const tem = n => H.some(c => c.includes(n));
+    if (tem('ORCADA'))   { const i = H.findIndex(c => c.includes('ORCADA'));   if (i >= 0) colOrcada = i; }
+    if (tem('PREVISTA')) { const i = H.findIndex(c => c.includes('PREVISTA')); if (i >= 0) colPrevista = i; }
+    if (tem('ANTERIOR')) { const i = H.findIndex(c => c.includes('ANTERIOR')); if (i >= 0) colAnterior = i; }
+    if (tem('NO MES') || tem('NO MÊS') || tem('ARRECADADO')) {
+      const i = H.findIndex(c => c.includes('NO MES') || c.includes('NO MÊS') || c.includes('ARRECADADO'));
+      if (i >= 0) colMes = i;
+    }
+    if (tem('TOTAL'))    { const i = H.findIndex(c => c.includes('TOTAL'));    if (i >= 0) colTotal = i; }
+    if (tem('FONTE'))    { const i = H.findIndex(c => c.includes('FONTE'));    if (i >= 0) colFonte = i; }
+  }
+  const rec = [];
+  for (const r of rows) {
+    const codigo = (r[colCodigo] || '').toString().trim();
+    if (!reR.test(codigo)) continue;
+    if (headerRow < 0) {
+      const contador = (r[0] || '').toString().trim();
+      if (!/^\d+$/.test(contador)) continue;
+    }
+    const descricao = (r[colDesc] || '').toString().trim();
+    const fonteRaw  = (r[colFonte] || '').toString().trim();
+    const fonte     = fonteRaw ? parseInt(fonteRaw, 10) : null;
+    const orcada    = num(r[colOrcada])   || 0;
+    const prevista  = num(r[colPrevista]) || 0;
+    const anterior  = num(r[colAnterior]) || 0;
+    const mes       = num(r[colMes])      || 0;
+    const total     = num(r[colTotal])    || 0;
+    rec.push({ codigo, descricao, fonte, orcada, prevista, anterior, mes, total });
+  }
+  const checks = [];
+  const st = {
+    'Receitas': rec.length, 'Orçada': sum(rec, x => x.orcada), 'Prevista': sum(rec, x => x.prevista),
+    'Anterior': sum(rec, x => x.anterior), 'No mês': sum(rec, x => x.mes), 'Total': sum(rec, x => x.total)
+  };
+  return { rec, checks, stats: st, diag: '' };
+}
+
+function parseDespesa(texto, ano, mes, opt) {
+  const r = parseDespesaV8(texto, opt || {});
+  const dotPorChave = new Map();
+  for (const x of r.rec) {
+    if (x.tipo !== 'Dotação') continue;
+    const chave = `${x.atividade};${x.elemento}`;
+    if (!dotPorChave.has(chave)) dotPorChave.set(chave, { dotacao_inicial: x.dot_ini||0, dotacao_atual: x.dot_atu||0 });
+  }
+  const dotSomaPorChave = new Map();
+  for (const x of r.rec) {
+    if (x.tipo !== 'Dotação') continue;
+    const chave = `${x.atividade};${x.elemento}`;
+    const atual = dotSomaPorChave.get(chave) || { dotacao_inicial:0, dotacao_atual:0 };
+    atual.dotacao_inicial += (x.dot_ini||0);
+    atual.dotacao_atual += (x.dot_atu||0);
+    dotSomaPorChave.set(chave, atual);
+  }
+  const registros = [];
+  for (const x of r.rec) {
+    if (x.tipo !== 'Execução') continue;
+    const chave = `${x.atividade};${x.elemento}`;
+    const dot = dotPorChave.get(chave) || dotSomaPorChave.get(chave) || { dotacao_inicial:0, dotacao_atual:0 };
+    registros.push({
+      unidade: x.unidade||'', uo_cod: x.uo_cod||'', acao: x.acao_cod||'',
+      atividade: x.atividade||'', programa: x.programa||'',
+      funcao: x.funcao||'', subfuncao: x.subfuncao_cod||'',
+      elemento: x.elemento||'', subelemento: x.subelemento||'', natureza: x.natureza||'',
+      fonte: x.fonte != null ? parseInt(x.fonte,10) : null,
+      empenhado: x.empenhado||0, liquidado: x.liquidado||0, pago: x.pago||0,
+      dotacao_inicial: dot.dotacao_inicial, dotacao_atual: dot.dotacao_atual,
+      ano, mes
+    });
+  }
+  return { registros, checks: r.checks, stats: r.stats, diag: r.diag };
+}
+function parseReceita(texto, ano, mes) {
+  const r = parseReceitaV8(texto);
+  return { registros: r.rec, checks: r.checks, stats: r.stats, diag: r.diag };
+}
+
+/* =========================================================================
+   3. ESTADO E INIT
+   ========================================================================= */
+const EST = { cfg:null, dic:null, base:{v:1,criado_em:null,atualizado_em:null,per:{}}, dirHandle:null, cur:'inicio', filtrosSel:'desp', sujo:false };
+
+async function escolherPasta() {
+  if (!window.showDirectoryPicker) return null;
+  try { EST.dirHandle = await window.showDirectoryPicker({ mode:'readwrite' }); return EST.dirHandle; }
+  catch(e){ return null; }
+}
+async function lerJsonDaPasta(nome) {
+  if (!EST.dirHandle) return null;
+  try { const fh = await EST.dirHandle.getFileHandle(nome); return JSON.parse(await (await fh.getFile()).text()); }
+  catch(e){ return null; }
+}
+async function gravarJsonNaPasta(nome, obj) {
+  if (!EST.dirHandle) return false;
+  try {
+    const fh = await EST.dirHandle.getFileHandle(nome, {create:true});
+    const w = await fh.createWritable();
+    await w.write(JSON.stringify(obj, null, 1));
+    await w.close(); return true;
+  } catch(e){ return false; }
+}
+
+async function gravarBase() {
+  EST.base.atualizado_em = new Date().toISOString();
+  await lsSet(LS.base, EST.base);
+  await gravarJsonNaPasta('base.json', EST.base);
+  try { new BroadcastChannel('sist_orc').postMessage({tipo:'base_atualizada', em:EST.base.atualizado_em}); } catch(e){}
+  status();
+}
+async function gravarConfig() {
+  await lsSet(LS.cfg, EST.cfg);
+  await gravarJsonNaPasta('configuracao.json', EST.cfg);
+  status();
+}
+async function gravarDic() {
+  await lsSet(LS.dic, EST.dic);
+  await gravarJsonNaPasta('dicionarios.json', EST.dic);
+}
+function baixarArquivo(nome, texto, mime='application/json') {
+  const u = URL.createObjectURL(new Blob([texto],{type:mime}));
+  const a = document.createElement('a'); a.href=u; a.download=nome; a.click(); URL.revokeObjectURL(u);
+}
+function status() {
+  const n = Object.keys(EST.base.per).length;
+  const onde = EST.dirHandle ? `Pasta: ${EST.dirHandle.name}` : 'Armazenamento Local (IndexedDB)';
+  $('st').textContent = `${n} período(s) · ${onde}` + (EST.sujo ? ' · alterações pendentes' : '');
+  $('st').style.color = EST.sujo ? 'var(--wn)' : 'var(--mu)';
+}
+
+async function init() {
+  EST.cfg  = await idbGet(LS.cfg)  || lsGet(LS.cfg);
+  EST.dic  = await idbGet(LS.dic)  || lsGet(LS.dic);
+  EST.base = await idbGet(LS.base) || lsGet(LS.base);
+
+  if (!EST.cfg)  try { EST.cfg  = await (await fetch('dados/configuracao.json')).json(); } catch(e){}
+  if (!EST.dic)  try { EST.dic  = await (await fetch('dados/dicionarios.json')).json(); } catch(e){}
+  if (!EST.base) try { EST.base = await (await fetch('dados/base.json')).json(); } catch(e){}
+
+  if (EST.cfg)  await lsSet(LS.cfg, EST.cfg);
+  if (EST.dic)  await lsSet(LS.dic, EST.dic);
+  if (EST.base) await lsSet(LS.base, EST.base);
+
+  if (!EST.cfg) return telaCargaManual();
+  finalizarInit();
+}
+
+function telaCargaManual() {
+  $('pn').innerHTML = `
+    <div class="card">
+      <h2>Inicialização do Sistema</h2>
+      <p class="s">Não encontrei as configurações locais. Escolha a <b>pasta do sistema</b> uma vez para carregar os dados.</p>
+      <div class="row"><button class="p" id="btnPastaInit">1. Escolher pasta do sistema</button></div>
+      <div class="row"><button id="btnCfgManual">2. Carregar configuracao.json</button><input type="file" id="fileCfg" accept=".json" hidden>
+        <button id="btnDicManual">3. Carregar dicionarios.json</button><input type="file" id="fileDic" accept=".json" hidden>
+        <button id="btnBaseManual">4. Carregar backup (opcional)</button><input type="file" id="fileBase" accept=".json" hidden></div>
+      <div id="msgInit"></div>
+    </div>`;
+  $('btnPastaInit').onclick = async () => {
+    const h = await escolherPasta(); if (!h) return;
+    EST.cfg  = await lerJsonDaPasta('configuracao.json');
+    EST.dic  = await lerJsonDaPasta('dicionarios.json');
+    EST.base = await lerJsonDaPasta('base.json') || {v:1,criado_em:null,atualizado_em:null,per:{}};
+    if (EST.cfg)  await lsSet(LS.cfg, EST.cfg);
+    if (EST.dic)  await lsSet(LS.dic, EST.dic);
+    if (EST.base) await lsSet(LS.base, EST.base);
+    if (EST.cfg) finalizarInit();
+    else $('msgInit').innerHTML = '<p class="er">Não achei configuracao.json na pasta escolhida.</p>';
+  };
+  $('btnCfgManual').onclick = () => $('fileCfg').click();
+  $('fileCfg').onchange = async e => { const f=e.target.files[0]; if(!f)return; EST.cfg=JSON.parse(await f.text()); await lsSet(LS.cfg, EST.cfg); $('msgInit').innerHTML='<p class="ok">configuracao.json carregada.</p>'; if(EST.cfg&&EST.dic&&EST.base)finalizarInit(); };
+  $('btnDicManual').onclick = () => $('fileDic').click();
+  $('fileDic').onchange = async e => { const f=e.target.files[0]; if(!f)return; EST.dic=JSON.parse(await f.text()); await lsSet(LS.dic, EST.dic); $('msgInit').innerHTML='<p class="ok">dicionarios.json carregado.</p>'; if(EST.cfg&&EST.dic&&EST.base)finalizarInit(); };
+  $('btnBaseManual').onclick = () => $('fileBase').click();
+  $('fileBase').onchange = async e => {
+    const f=e.target.files[0]; if(!f)return;
+    const pacote = JSON.parse(await f.text());
+    if (pacote.base && pacote.configuracao && pacote.dicionarios) {
+      EST.base = pacote.base; EST.cfg = pacote.configuracao; EST.dic = pacote.dicionarios;
+    } else if (pacote.per) { EST.base = pacote; }
+    else { $('msgInit').innerHTML = '<p class="er">Arquivo não reconhecido.</p>'; return; }
+    await lsSet(LS.base, EST.base); await lsSet(LS.cfg, EST.cfg); await lsSet(LS.dic, EST.dic);
+    $('msgInit').innerHTML='<p class="ok">Backup carregado.</p>';
+    if(EST.cfg&&EST.dic&&EST.base)finalizarInit();
+  };
+}
+
+function finalizarInit() {
+  if (!EST.dic)  EST.dic  = {funcoes:{}, subfuncoes:{}, subelementos:{}};
+  if (!EST.base) EST.base = {v:1,criado_em:null,atualizado_em:null,per:{}};
+  if (!EST.cfg.despesa) EST.cfg.despesa = {};
+  if (!Array.isArray(EST.cfg.despesa.unidades)) EST.cfg.despesa.unidades = [];
+  
+  const anosLS = lsGet(LS.anos);
+  if (anosLS) { $('anoAnt').value = anosLS.anterior; $('anoVig').value = anosLS.vigente; }
+  else if (EST.cfg?.geral?.anos) {
+    $('anoAnt').value = EST.cfg.geral.anos.ano_anterior;
+    $('anoVig').value = EST.cfg.geral.anos.ano_vigente;
+  } else { const y = new Date().getFullYear(); $('anoAnt').value = y-1; $('anoVig').value = y; }
+  document.querySelectorAll('.t').forEach(b => b.onclick = () => mudarAba(b.dataset.t));
+  $('salvarAnos').onclick = salvarAnos;
+  status(); mudarAba('inicio');
+}
+
+function anos(){ return { anterior:+$('anoAnt').value||0, vigente:+$('anoVig').value||0 }; }
+async function salvarAnos() {
+  if (!EST.cfg) return;
+  const a = anos();
+  lsSet(LS.anos, {anterior:a.anterior, vigente:a.vigente});
+  EST.cfg.geral = EST.cfg.geral || {};
+  EST.cfg.geral.anos = { ano_anterior:a.anterior, ano_vigente:a.vigente };
+  await gravarConfig();
+  alert('Anos atualizados com sucesso.');
+}
+
+/* =========================================================================
+   4. NAVEGAÇÃO
+   ========================================================================= */
+function mudarAba(t) {
+  EST.cur = t;
+  document.querySelectorAll('.t').forEach(x => x.classList.toggle('on', x.dataset.t===t));
+  tela();
+}
+function tela() {
+  if (EST.cur==='inicio') telaInicio();
+  else if (EST.cur==='importar') telaImportar();
+  else if (EST.cur==='base') telaBase();
+  else if (EST.cur==='filtros') telaFiltros();
+  else if (EST.cur==='relatorios') telaRelatorios();
+  else if (EST.cur==='config') telaConfig();
+}
+
+/* =========================================================================
+   5. ABA INÍCIO (DASHBOARD)
+   ========================================================================= */
+function telaInicio() {
+  const u = EST.base.atualizado_em;
+  const dataStr = u ? new Date(u).toLocaleString('pt-BR') : 'Nenhuma importação';
+  const n = Object.keys(EST.base.per).length;
+  let importados = Object.entries(EST.base.per).sort((a,b)=>b[0].localeCompare(a[0])).slice(0,5);
+  
+  let h = `
+  <div class="g">
+    <div class="c"><b>${n}</b><span>Períodos na base</span></div>
+    <div class="c"><b>${dataStr.split(' ')[0]}</b><span>Última atualização</span></div>
+    <div class="c"><b>${EST.dirHandle ? esc(EST.dirHandle.name) : 'Navegador'}</b><span>Armazenamento</span></div>
+  </div>
+  <div class="card">
+    <h2>Bem-vindo ao Sistema Orçamentário</h2>
+    <p class="s">Utilize o menu superior para navegar. Abaixo estão os últimos períodos importados.</p>
+    <div class="w"><table><tr><th>Período</th><th>Tipo</th><th>Registros</th><th>Data da Importação</th></tr>`;
+  if (importados.length === 0) h += `<tr><td colspan="4" style="text-align:center;color:var(--mu)">Nenhum dado importado ainda.</td></tr>`;
+  else {
+    for (const [k,p] of importados) {
+      h += `<tr><td>${pm(p.mes)}/${p.ano}</td><td>${p.tipo==='desp'?'Despesa':'Receita'}</td><td class="n">${p.n}</td><td>${new Date(p.importado_em).toLocaleString('pt-BR')}</td></tr>`;
+    }
+  }
+  h += `</table></div></div>`;
+  $('pn').innerHTML = h;
+}
+
+/* =========================================================================
+   6. ABA IMPORTAR
+   ========================================================================= */
+function telaImportar() {
+  const tipoAntes = $('tipoImp')?.value || 'desp';
+  const mesAntes  = +($('mesImp')?.value || 1);
+  const anoAntes  = +($('anoImp')?.value || anos().vigente);
+  const meses = EST.cfg.editavel?.meses || ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+  const anosSet = new Set([anos().anterior, anos().vigente]);
+  for (const k of Object.keys(EST.base.per)) anosSet.add(EST.base.per[k].ano);
+  const anosDisp = [...anosSet].filter(Boolean).sort((a,b)=>a-b);
+
+  $('pn').innerHTML = `
+    <div class="card">
+      <h2>Importar Balancete</h2>
+      <div class="row">
+        <label>Tipo <select id="tipoImp">
+          <option value="desp" ${tipoAntes==='desp'?'selected':''}>Despesa</option>
+          <option value="rec" ${tipoAntes==='rec'?'selected':''}>Receita</option>
+        </select></label>
+        <label>Mês <select id="mesImp">
+          ${meses.map((n,i)=>`<option value="${i+1}" ${(i+1)===mesAntes?'selected':''}>${n}</option>`).join('')}
+        </select></label>
+        <label>Ano <select id="anoImp">
+          ${anosDisp.map(a=>`<option value="${a}" ${a===anoAntes?'selected':''}>${a}</option>`).join('')}
+        </select></label>
+        <span class="s" id="rotuloPeriodo" style="margin-left:auto;font-weight:600;font-size:14px;color:var(--ac)"></span>
+      </div>
+      <div class="row">
+        <label style="flex:1">Selecione o arquivo (.xls, .xlsx) ou cole o TSV abaixo
+          <input id="fileImp" type="file" accept=".xls,.xlsx,.xlsm" style="width:100%">
+        </label>
+      </div>
+      <div id="msgImp"></div>
+      <div id="painelExistente"></div>
+    </div>
+    <div class="card">
+      <p class="s">Importação manual (copiar/colar TSV):</p>
+      <textarea id="txtImp" rows="4" style="width:100%;font:12px ui-monospace,monospace"></textarea>
+      <div class="row"><button class="p" id="btnTsv">Importar TSV</button></div>
+    </div>`;
+  
+  $('fileImp').onchange = async () => {
+    const f = $('fileImp').files[0];
+    if (!f) return;
+    $('msgImp').innerHTML = `<p class="s">Lendo e processando "${esc(f.name)}"...</p>`;
+    try {
+      const buf = await f.arrayBuffer();
+      const wb = XLSX.read(new Uint8Array(buf), {type:'array', raw:true});
+      const o = xlsParaTexto(XLSX, wb);
+      await processarTexto(o.texto, $('tipoImp').value, +$('anoImp').value, +$('mesImp').value, o.nome, true);
+      $('fileImp').value = '';
+    } catch(e) {
+      $('msgImp').innerHTML = `<p class="er">Erro: ${esc(e.message)}</p>`;
+    }
+  };
+  $('btnTsv').onclick = () => {
+    const t = $('txtImp').value;
+    if (!t.trim()) return alert('Cole o TSV primeiro.');
+    processarTexto(t, $('tipoImp').value, +$('anoImp').value, +$('mesImp').value, '(colado)', true);
+  };
+  const carregarDetalhe = () => {
+    const tipo = $('tipoImp').value;
+    const ano  = +$('anoImp').value;
+    const mes  = +$('mesImp').value;
+    const chave = `${tipo}|${ano}|${mes}`;
+    $('rotuloPeriodo').innerHTML = `Período: ${tipo==='desp'?'Despesa':'Receita'} ${pm(mes)}/${ano}`;
+    
+    const painel = $('painelExistente');
+    painel.innerHTML = '';
+    
+    const p = EST.base.per[chave];
+    if (!p) { 
+      painel.innerHTML = `<p class="s" style="margin:6px 0">Nenhum dado importado para este período.</p>`; 
+      return; 
+    }
+    
+    painel.innerHTML = `<p class="ok" style="margin:6px 0">Período já importado (${p.n} registros). Importar outro arquivo substituirá estes dados.</p>`;
+    const detalhe = document.createElement('div');
+    detalhe.id = 'painelDetalhe';
+    painel.appendChild(detalhe);
+    verPeriodoInline(chave, detalhe);
+  };
+  $('tipoImp').onchange = carregarDetalhe;
+  $('mesImp').onchange = carregarDetalhe;
+  $('anoImp').onchange = carregarDetalhe;
+  carregarDetalhe();
+}
+
+async function processarTexto(texto, tipo, ano, mes, origem, salvar) {
+  try {
+    const res = tipo==='desp' ? parseDespesa(texto, ano, mes, {carry2d:false}) : parseReceita(texto, ano, mes);
+    if (!res.registros.length) throw new Error('Nenhum registro encontrado.');
+    const exr = aplicarExclusoes(res.registros, tipo); res.registros = exr.ficam;
+    if (!res.registros.length) throw new Error('Todos os registros foram excluídos pelas regras de exclusão.');
+    
+    if (!salvar) {
+      $('msgImp').innerHTML = conferirParse(texto, tipo);
+      return;
+    }
+    
+    const chave = `${tipo}|${ano}|${mes}`;
+    const existia = !!EST.base.per[chave];
+    
+    EST.base.per[chave] = { tipo, ano, mes, origem, n: res.registros.length, importado_em: new Date().toISOString(), dados: res.registros };
+    EST.sujo = false;
+    status();
+
+    telaImportar();
+    
+    const m = $('msgImp');
+    if (m) {
+      m.innerHTML = `<p class="ok" style="font-weight:bold;font-size:14px;margin-bottom:12px">✔ ${existia ? 'Período substituído' : 'Período salvo'}: ${res.registros.length} registros em ${pm(mes)}/${ano}.</p>` + conferirParse(texto, tipo);
+    }
+    
+    const painel = $('painelExistente');
+    if (painel) {
+      painel.innerHTML = `<p class="ok" style="margin:6px 0">Período importado (${res.registros.length} registros).</p>`;
+      const detalhe = document.createElement('div');
+      detalhe.id = 'painelDetalhe';
+      painel.appendChild(detalhe);
+      verPeriodoInline(chave, detalhe);
+    }
+
+    gravarBase().catch(e => console.error('Erro ao salvar em background:', e));
+    
+  } catch(e) {
+    $('msgImp').innerHTML = `<p class="er">Erro: ${esc(e.message)}</p>`;
+  }
+}
+
+function conferirParse(texto, tipo) {
+  try {
+    const res = tipo==='desp' ? parseDespesa(texto, 0, 0, {carry2d:false}) : parseReceita(texto, 0, 0);
+    const regs = res.registros || [];
+    if (!regs.length) {
+      return `<p class="er">Nenhum registro encontrado.</p>
+        <details><summary>Diagnóstico</summary><pre>${esc(res.diag||'')}</pre></details>`;
+    }
+    const ex = aplicarExclusoes(regs, tipo);
+    let h = `<div class="card"><h3>Conferência (${regs.length} lidos${ex.excl.length?' · '+ex.excl.length+' excluídos pelas regras':''})</h3>`;
+    const st = res.stats || {};
+    
+    h += `<div class="g">${Object.entries(st).map(([k,v])=>`<div class="c"><b>${typeof v==='number'&&v%1?fm(v):v}</b><span>${esc(k)}</span></div>`).join('')}</div>`;
+    h += (res.checks||[]).map(c=>`<div class="k ${c.ok===true?'ok':c.ok===false?'er':'wn'}">${c.ok===true?'✓':c.ok===false?'✗':'⚠'} ${esc(c.label)} <small>— ${esc(c.detail)}</small></div>`).join('');
+    h += infoExcl(regs, ex, tipo);
+    
+    return h + '</div>';
+  } catch(e) { return `<p class="er">Erro: ${esc(e.message)}</p>`; }
+}
+
+function verPeriodoInline(chave, alvo) {
+  const p = EST.base.per[chave];
+  if (!p) { alvo.innerHTML = '<p class="er">Período não encontrado.</p>'; return; }
+  const dados = p.dados || [];
+  const ehDesp = p.tipo === 'desp';
+  const totGeral = ehDesp
+    ? { empenhado: dados.reduce((s,r)=>s+(r.empenhado||0),0), liquidado: dados.reduce((s,r)=>s+(r.liquidado||0),0), pago: dados.reduce((s,r)=>s+(r.pago||0),0) }
+    : { orcada: dados.reduce((s,r)=>s+(r.orcada||0),0), prevista: dados.reduce((s,r)=>s+(r.prevista||0),0), mes: dados.reduce((s,r)=>s+(r.mes||0),0), total: dados.reduce((s,r)=>s+(r.total||0),0) };
+  
+  let h = `<h2>Dados Salvos: ${ehDesp?'Despesa':'Receita'} — ${pm(p.mes)}/${p.ano}</h2>
+    <p class="s">${dados.length} registros salvos no banco.</p>
+    <div class="row">
+      <input id="ftPerInline" placeholder="Filtrar registros..." style="flex:1">
+    </div>
+    <div class="w" id="tabPerInline"></div>`;
+  alvo.innerHTML = h;
+  
+  const renderTab = () => {
+    const q = (($('ftPerInline')||{}).value||'').toLowerCase();
+    const L = q ? dados.filter(x => Object.values(x).join(' ').toLowerCase().includes(q)) : dados;
+    let html;
+    if (ehDesp) {
+      html = `<table><tr><th>#</th><th>Unidade</th><th>Ação</th><th>Elemento</th><th>Sub</th><th>Fonte</th><th>Emp. mês</th><th>Liq. mês</th><th>Pago mês</th></tr>`;
+      L.forEach((r,i)=>{ html += `<tr><td class="n">${i+1}</td><td>${esc(r.unidade)}</td><td>${esc(r.acao||'')}</td><td>${esc(r.elemento||'')}</td><td>${esc(r.subelemento||'')}</td><td class="n">${r.fonte??'—'}</td><td class="n">${fm(r.empenhado)}</td><td class="n">${fm(r.liquidado)}</td><td class="n">${fm(r.pago)}</td></tr>`; });
+      html += `<tr class="tot"><td colspan="6">TOTAL</td><td class="n">${fm(totGeral.empenhado)}</td><td class="n">${fm(totGeral.liquidado)}</td><td class="n">${fm(totGeral.pago)}</td></tr></table>`;
+    } else {
+      html = `<table><tr><th>#</th><th>Código</th><th>Descrição</th><th>Fonte</th><th>Orçada</th><th>Prevista</th><th>No mês</th><th>Total</th></tr>`;
+      L.forEach((r,i)=>{ html += `<tr><td class="n">${i+1}</td><td>${esc(r.codigo)}</td><td>${esc(r.descricao)}</td><td class="n">${r.fonte??'—'}</td><td class="n">${fm(r.orcada)}</td><td class="n">${fm(r.prevista)}</td><td class="n">${fm(r.mes)}</td><td class="n">${fm(r.total)}</td></tr>`; });
+      html += `<tr class="tot"><td colspan="4">TOTAL</td><td class="n">${fm(totGeral.orcada)}</td><td class="n">${fm(totGeral.prevista)}</td><td class="n">${fm(totGeral.mes)}</td><td class="n">${fm(totGeral.total)}</td></tr></table>`;
+    }
+    html += `<div class="s" style="padding:6px">Exibindo ${L.length} de ${dados.length} registros.</div>`;
+    $('tabPerInline').innerHTML = html;
+  };
+  renderTab();
+  $('ftPerInline').oninput = renderTab;
+}
+
+/* =========================================================================
+   7. ABA BASE
+   ========================================================================= */
+function telaBase() {
+  const ps = Object.entries(EST.base.per).sort(([ka,pa],[kb,pb])=>pa.ano-pb.ano||pa.mes-pb.mes||pa.tipo.localeCompare(pb.tipo));
+  let h = `<div class="card"><h2>Base de Dados Consolidada</h2><div class="row">
+    <button id="btnExpBase">Exportar backup completo (.json)</button>
+  </div>`;
+  if (!ps.length) h += '<p class="s">Nenhum período importado.</p>';
+  else {
+    h += '<div class="w"><table><tr><th>Ano</th><th>Mês</th><th>Tipo</th><th>Registros</th><th>Importado em</th><th>Origem</th><th>Ação</th></tr>';
+    for (const [k,p] of ps) h += `<tr><td>${p.ano}</td><td>${pm(p.mes)}</td><td>${p.tipo==='desp'?'Despesa':'Receita'}</td><td class="n">${p.n}</td><td>${(p.importado_em||'').slice(0,16).replace('T',' ')}</td><td>${esc(p.origem||'')}</td><td><button data-x="${k}" class="er" style="border-color:var(--er);color:var(--er)">Excluir</button></td></tr>`;
+    h += '</table></div>';
+  }
+  $('pn').innerHTML = h + '</div>';
+  $('btnExpBase').onclick = () => {
+    const pacote = { versao:1, exportado_em:new Date().toISOString(), base:EST.base, configuracao:EST.cfg, dicionarios:EST.dic };
+    baixarArquivo(`backup_orcamentario_${new Date().toISOString().slice(0,10)}.json`, JSON.stringify(pacote, null, 1));
+  };
+  $('pn').querySelectorAll('[data-x]').forEach(b=>b.onclick=async()=>{ 
+    if(confirm('Tem certeza que deseja excluir permanentemente este período?')){ 
+      delete EST.base.per[b.dataset.x]; await gravarBase(); tela(); 
+    } 
+  });
+}
+
+/* =========================================================================
+   8. ABA FILTROS (Temas, Rubricas e De/Para de Unidades)
+   ========================================================================= */
+function telaFiltros() {
+  EST.cfg.despesa = EST.cfg.despesa || {};
+  if (!Array.isArray(EST.cfg.despesa.unidades)) EST.cfg.despesa.unidades = [];
+
+  let h = `<div class="card"><h2>Filtros e Agrupamentos</h2><div class="row">
+    <button class="${EST.filtrosSel==='desp'?'p':''}" data-ft="desp">Temas de Despesa</button>
+    <button class="${EST.filtrosSel==='rec'?'p':''}" data-ft="rec">Rubricas de Receita</button>
+    <button class="${EST.filtrosSel==='unid'?'p':''}" data-ft="unid">De/Para de Unidades</button>
+  </div>`;
+
+  if (EST.filtrosSel === 'unid') {
+    const unidades = [...EST.cfg.despesa.unidades].sort((a,b) => String(a.apelido||'').localeCompare(String(b.apelido||'')));
+    h += `<div class="row">
+      <button class="p" id="btnNovaUnidade">+ Novo Apelido</button>
+      <button id="btnEditarUnidades">Editar</button>
+      <button id="btnExpCfgU">Exportar configuracao.json</button>
+    </div>
+    <p class="s">Aqui você "cola" os nomes que vêm do balancete ao <b>apelido consolidado</b>. Os relatórios comparam os anos pelo apelido, não pelo nome bruto.</p>
+    <div class="w"><table>
+      <tr><th>Apelido (consolidado)</th><th>Nomes no balancete</th><th>Ações</th></tr>`;
+    if (!unidades.length) {
+      h += `<tr><td colspan="3" style="text-align:center;color:var(--mu)">Nenhum apelido cadastrado ainda.</td></tr>`;
+    } else {
+      unidades.forEach(u => {
+        const idx = EST.cfg.despesa.unidades.indexOf(u);
+        const nomes = (u.nomes_no_sistema||[]).map(n => typeof n === 'string' ? n : n.nome).filter(Boolean);
+        h += `<tr>
+          <td><b>${esc(u.apelido)}</b></td>
+          <td style="white-space:normal;max-width:500px;font-size:11px">${
+            nomes.length ? nomes.map(n => `<code style="background:var(--card);padding:1px 4px;border-radius:3px;margin:1px;display:inline-block">${esc(n)}</code>`).join(' ') : '<span class="s">— nenhum nome vinculado —</span>'
+          }</td>
+          <td>
+              <button data-delunid="${idx}" class="er">Excluir</button>
+          </td>
+        </tr>`;
+      });
+    }
+    h += '</table></div>';
+
+  } else if (EST.filtrosSel === 'desp') {
+    const temas = [...(EST.cfg.despesa.temas||[])].sort((a,b)=>(a.ordem||9999)-(b.ordem||9999));
+    h += `<div class="row"><button class="p" id="btnNovoTema">+ Novo Tema</button><button id="btnExpCfg">Exportar configuracao.json</button></div>
+      <div class="w"><table><tr><th>Ordem</th><th>Nome do Tema</th><th>Tipo</th><th>Regras (Filtro)</th><th>Ações</th></tr>`;
+    temas.forEach((t)=>{
+      const idx = EST.cfg.despesa.temas.indexOf(t);
+      const f = t.filtro ? t.filtro.map(c=>`${c.campo} ${c.op} ${Array.isArray(c.valor)?'['+c.valor.join(',')+']':c.valor}`).join(' E ') : (t.tipo||'—');
+      h += `<tr><td><input type="number" data-ord="${idx}" value="${t.ordem??''}" style="width:60px"></td><td>${esc(t.nome)}</td><td>${t.tipo||'criterio'}</td><td style="white-space:normal;font-size:11px;max-width:300px">${esc(f)}</td><td><button data-edt="${idx}">Editar</button><button data-dupt="${idx}">Duplicar</button><button data-delt="${idx}" class="er">Excluir</button></td></tr>`;
+    });
+    h += '</table></div>';
+  } else {
+    const rubricas = [...(EST.cfg.receita.rubricas||[])].sort((a,b)=>(a.ordem||9999)-(b.ordem||9999));
+    h += `<div class="row"><button class="p" id="btnNovaRub">+ Nova Rubrica</button><button id="btnExpCfgR">Exportar configuracao.json</button></div>
+      <div class="w"><table><tr><th>Ordem</th><th>Nome da Rubrica</th><th>Regras</th><th>Ações</th></tr>`;
+    rubricas.forEach((r)=>{
+      const idx = EST.cfg.receita.rubricas.indexOf(r);
+      const det = r.tipo ? r.tipo : [...(r.prefixos||[]),...(r.codigos_exatos||[])].join(', ');
+      h += `<tr><td><input type="number" data-ordr="${idx}" value="${r.ordem??''}" style="width:60px"></td><td>${esc(r.nome)}</td><td style="white-space:normal;font-size:11px;max-width:300px">${esc(det)}</td><td><button data-edr="${idx}">Editar</button><button data-dupr="${idx}">Duplicar</button><button data-delr="${idx}" class="er">Excluir</button></td></tr>`;
+    });
+    h += '</table></div>';
+  }
+  $('pn').innerHTML = h + '</div>';
+
+  $('pn').querySelectorAll('[data-ft]').forEach(b=>b.onclick=()=>{ EST.filtrosSel=b.dataset.ft; telaFiltros(); });
+
+  if (EST.filtrosSel === 'unid') {
+    $('btnNovaUnidade').onclick = () => editarUnidade(-1);
+    $('btnExpCfgU').onclick     = () => baixarArquivo('configuracao.json', JSON.stringify(EST.cfg, null, 1));
+    
+    $('btnEditarUnidades').onclick = () => escanearUnidades();
+    // atenção: atributos HTML são minúsculos; dataset.delunid <-> data-delunid
+    $('pn').querySelectorAll('[data-delunid]').forEach(b=>b.onclick=()=>excluirUnidade(+b.dataset.delunid));
+  } else if (EST.filtrosSel === 'desp') {
+    $('btnNovoTema').onclick = () => editarTema(-1);
+    $('btnExpCfg').onclick = () => baixarArquivo('configuracao.json', JSON.stringify(EST.cfg, null, 1));
+    $('pn').querySelectorAll('[data-edt]').forEach(b=>b.onclick=()=>editarTema(+b.dataset.edt));
+    $('pn').querySelectorAll('[data-dupt]').forEach(b=>b.onclick=()=>duplicarTema(+b.dataset.dupt));
+    $('pn').querySelectorAll('[data-delt]').forEach(b=>b.onclick=()=>excluirTema(+b.dataset.delt));
+  } else {
+    $('btnNovaRub').onclick = () => editarRubrica(-1);
+    $('btnExpCfgR').onclick = () => baixarArquivo('configuracao.json', JSON.stringify(EST.cfg, null, 1));
+    $('pn').querySelectorAll('[data-edr]').forEach(b=>b.onclick=()=>editarRubrica(+b.dataset.edr));
+    $('pn').querySelectorAll('[data-dupr]').forEach(b=>b.onclick=()=>duplicarRubrica(+b.dataset.dupr));
+    $('pn').querySelectorAll('[data-delr]').forEach(b=>b.onclick=()=>excluirRubrica(+b.dataset.delr));
+  }
+}
+
+/* =========================================================================
+   8b. HELPERS DE LISTAS (para os modais)
+   ========================================================================= */
+function valoresUnicosDespesa(campo) {
+  const vals = new Set();
+  for (const p of Object.values(EST.base.per)) {
+    if (p.tipo !== 'desp') continue;
+    for (const r of (p.dados||[])) {
+      if (r[campo] != null && r[campo] !== '') vals.add(r[campo]);
+    }
+  }
+  return [...vals].sort((a,b) => {
+    if (typeof a === 'number' && typeof b === 'number') return a - b;
+    return String(a).localeCompare(String(b), 'pt-BR');
+  });
+}
+
+function valoresUnicosReceita(campo) {
+  const vals = new Set();
+  for (const p of Object.values(EST.base.per)) {
+    if (p.tipo !== 'rec') continue;
+    for (const r of (p.dados||[])) {
+      if (r[campo] != null && r[campo] !== '') vals.add(r[campo]);
+    }
+  }
+  return [...vals].sort((a,b) => String(a).localeCompare(String(b), 'pt-BR'));
+}
+
+/* =========================================================================
+   9. MODAIS DE EDIÇÃO
+   ========================================================================= */
+function modal(html) {
+  const m = document.createElement('div'); m.className='modal';
+  m.innerHTML = `<div>${html}</div>`;
+  $('modalHost').appendChild(m);
+  return m;
+}
+function fecharModal(){ $('modalHost').innerHTML = ''; }
+
+/* --- Editar Tema (com dropdowns dinâmicos) --- */
+function editarTema(i) {
+  const t = i>=0 ? JSON.parse(JSON.stringify(EST.cfg.despesa.temas[i])) : { nome:'', linha: 99, tipo:'criterio', filtro:[], ordem: Math.max(0,...EST.cfg.despesa.temas.map(x=>x.ordem||0))+1 };
+  const campos = ['unidade','subfuncao','atividade','programa','elemento','subelemento','fonte','funcao','acao'];
+  const ops = ['=','<>','em','começa com','>','<'];
+  const tipos = ['criterio','valor_fixo','residual','reservado_zero','total'];
+  
+  const montarValorInput = (campo, valorAtual) => {
+    const unicos = valoresUnicosDespesa(campo);
+    let html = `<select data-k="valor" style="min-width:220px"><option value="">— selecione —</option>`;
+    const setVal = Array.isArray(valorAtual) ? valorAtual.map(String) : (valorAtual != null ? [String(valorAtual)] : []);
+    for (const v of unicos) {
+      const vStr = String(v);
+      const sel = setVal.includes(vStr) ? 'selected' : '';
+      html += `<option value="${esc(vStr)}" ${sel}>${esc(vStr)}</option>`;
+    }
+    if (valorAtual && !unicos.map(String).includes(String(valorAtual)) && !Array.isArray(valorAtual)) {
+      html += `<option value="${esc(valorAtual)}" selected>${esc(valorAtual)} (fora da base)</option>`;
+    }
+    html += `</select>`;
+    return html;
+  };
+
+  const linhaFiltro = (c) => `
+    <div class="row" style="margin:2px 0">
+      <select data-k="campo" class="sel-campo">${campos.map(x=>`<option ${x===c.campo?'selected':''}>${x}</option>`).join('')}</select>
+      <select data-k="op" class="sel-op">${ops.map(x=>`<option ${x===c.op?'selected':''}>${x}</option>`).join('')}</select>
+      <span class="wrap-valor">${montarValorInput(c.campo, c.valor)}</span>
+      <button data-rm class="er">x</button>
+    </div>`;
+
+  modal(`
+    <h2>${i>=0?'Editar':'Novo'} Tema</h2>
+    <div class="row">
+      <label>Nome <input id="mNome" value="${esc(t.nome)}" size="40"></label>
+      <label>Ordem de exibição <input id="mOrdem" type="number" value="${t.ordem??''}" style="width:70px"></label>
+      <label>Tipo <select id="mTipo">${tipos.map(x=>`<option ${x===t.tipo?'selected':''}>${x}</option>`).join('')}</select></label>
+    </div>
+    <div class="row">
+      <label>Valor mensal (se fixo) <input id="mValor" type="number" value="${t.valor_mensal||''}" style="width:130px"></label>
+    </div>
+    <h3>Regras do Filtro (todas devem ser verdadeiras)</h3>
+    <div id="mFiltro">${(t.filtro||[]).map(c=>linhaFiltro(c)).join('')}</div>
+    <button id="mAddCond">+ Adicionar regra</button>
+    <div class="row" style="margin-top:20px"><button class="p" id="mSalvar">Salvar Tema</button><button id="mCancelar">Cancelar</button></div>
+  `);
+
+  const ligarEventosFiltro = () => {
+    $('mFiltro').querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>b.closest('.row').remove());
+    $('mFiltro').querySelectorAll('.sel-campo').forEach(sel => {
+      sel.onchange = () => {
+        const row = sel.closest('.row');
+        const campo = sel.value;
+        const wrap = row.querySelector('.wrap-valor');
+        const selAntigo = wrap.querySelector('select');
+        const atuais = selAntigo ? [...selAntigo.selectedOptions].map(o=>o.value) : [];
+        wrap.innerHTML = montarValorInput(campo, atuais.length === 1 ? atuais[0] : atuais);
+      };
+    });
+    $('mFiltro').querySelectorAll('.sel-op').forEach(sel => {
+      sel.onchange = () => {
+        const row = sel.closest('.row');
+        const campo = row.querySelector('.sel-campo').value;
+        const wrap = row.querySelector('.wrap-valor');
+        const selAntigo = wrap.querySelector('select');
+        const atuais = selAntigo ? [...selAntigo.selectedOptions].map(o=>o.value) : [];
+        wrap.innerHTML = montarValorInput(campo, sel.value === 'em' ? atuais : (atuais[0]||''));
+        if (sel.value === 'em') wrap.querySelector('select').setAttribute('multiple','');
+      };
+    });
+    $('mFiltro').querySelectorAll('.sel-op').forEach(sel => {
+      if (sel.value === 'em') {
+        const s = sel.closest('.row').querySelector('.wrap-valor select');
+        if (s) s.setAttribute('multiple','');
+      }
+    });
+  };
+  ligarEventosFiltro();
+
+  $('mAddCond').onclick = () => {
+    const d = document.createElement('div');
+    d.innerHTML = linhaFiltro({ campo: 'unidade', op: '=', valor: '' });
+    const row = d.firstElementChild;
+    $('mFiltro').appendChild(row);
+    ligarEventosFiltro();
+  };
+
+  $('mSalvar').onclick = async () => {
+    const nome = $('mNome').value.trim(); if (!nome) return alert('Nome é obrigatório.');
+    const novo = {
+      nome, tipo:$('mTipo').value, ordem:+$('mOrdem').value||t.ordem,
+      filtro: [...$('mFiltro').querySelectorAll('.row')].map(d=>{
+        const campo = d.querySelector('.sel-campo').value;
+        const op = d.querySelector('.sel-op').value;
+        const sel = d.querySelector('.wrap-valor select');
+        let valor = sel ? [...sel.selectedOptions].map(o=>o.value).filter(Boolean) : [];
+        if (op !== 'em') valor = valor[0] || '';
+        return { campo, op, valor };
+      }).filter(c => c.campo && (Array.isArray(c.valor) ? c.valor.length > 0 : c.valor !== ''))
+    };
+    if ($('mValor').value) novo.valor_mensal = +$('mValor').value;
+    if (i>=0) EST.cfg.despesa.temas[i] = novo; else EST.cfg.despesa.temas.push(novo);
+    await gravarConfig(); fecharModal(); telaFiltros();
+  };
+  $('mCancelar').onclick = fecharModal;
+}
+function duplicarTema(i){ const t = JSON.parse(JSON.stringify(EST.cfg.despesa.temas[i])); t.nome += ' (cópia)'; t.ordem = Math.max(0, ...EST.cfg.despesa.temas.map(x=>x.ordem||0)) + 1; EST.cfg.despesa.temas.push(t); gravarConfig().then(telaFiltros); }
+function excluirTema(i){ if (!confirm('Excluir este tema?')) return; EST.cfg.despesa.temas.splice(i,1); gravarConfig().then(telaFiltros); }
+
+/* --- Editar Rubrica (Receita) --- */
+function editarRubrica(i) {
+  const r = i>=0 ? JSON.parse(JSON.stringify(EST.cfg.receita.rubricas[i])) : {nome:'', prefixos:[], codigos_exatos:[], sinal:1, ordem: Math.max(0,...EST.cfg.receita.rubricas.map(x=>x.ordem||0))+1};
+  const codigos = valoresUnicosReceita('codigo');
+  const optCodigos = codigos.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+
+  modal(`
+    <h2>${i>=0?'Editar':'Nova'} Rubrica</h2>
+    <div class="row">
+      <label>Nome <input id="rNome" value="${esc(r.nome)}" size="40"></label>
+      <label>Ordem <input id="rOrdem" type="number" value="${r.ordem??''}" style="width:70px"></label>
+    </div>
+    <div class="row">
+      <label>Prefixos de código (1 por linha)<br><textarea id="rPref" rows="4" cols="30">${esc((r.prefixos||[]).join('\n'))}</textarea></label>
+      <label>Códigos exatos (1 por linha)<br><textarea id="rCod" rows="4" cols="30">${esc((r.codigos_exatos||[]).join('\n'))}</textarea></label>
+    </div>
+    <p class="s">Dica: se preferir, use a lista abaixo (traz todos os códigos de receita importados):</p>
+    <div class="row">
+      <select id="rCodPick" style="flex:1">
+        <option value="">— selecione um código da base —</option>
+        ${optCodigos}
+      </select>
+      <button id="rCodAdd">Adicionar aos "códigos exatos"</button>
+    </div>
+    <div class="row">
+      <label>Tipo Especial <select id="rTipo"><option value="">Normal</option><option value="residual_receita" ${r.tipo==='residual_receita'?'selected':''}>Residual (pega o que sobrar)</option><option value="por_fonte" ${r.tipo==='por_fonte'?'selected':''}>Por Fonte</option></select></label>
+      <label>Sinal <select id="rSinal"><option value="1" ${r.sinal!==-1?'selected':''}>Somar (+)</option><option value="-1" ${r.sinal===-1?'selected':''}>Subtrair (−)</option></select></label>
+    </div>
+    <div class="row"><label>Vigência a partir de (ano) <input id="rDesde" type="number" value="${r.a_partir_de||''}" style="width:90px"></label></div>
+    <div class="row" style="margin-top:20px"><button class="p" id="rSalvar">Salvar Rubrica</button><button id="rCancelar">Cancelar</button></div>
+  `);
+
+  $('rCodAdd').onclick = () => {
+    const cod = $('rCodPick').value;
+    if (!cod) return;
+    const ta = $('rCod');
+    const atual = ta.value.trim();
+    if (!atual.split('\n').map(x=>x.trim()).includes(cod)) {
+      ta.value = (atual ? atual + '\n' : '') + cod;
+    }
+  };
+
+  $('rSalvar').onclick = async () => {
+    const nome = $('rNome').value.trim(); if (!nome) return alert('Nome obrigatório.');
+    const novo = {
+      nome, prefixos:$('rPref').value.split('\n').map(x=>x.trim()).filter(Boolean),
+      codigos_exatos:$('rCod').value.split('\n').map(x=>x.trim()).filter(Boolean),
+      sinal:+$('rSinal').value, ordem:+$('rOrdem').value||r.ordem
+    };
+    const tipo = $('rTipo').value; if (tipo) novo.tipo = tipo;
+    const desde = +$('rDesde').value; if (desde) novo.a_partir_de = desde;
+    if (i>=0) EST.cfg.receita.rubricas[i] = novo; else EST.cfg.receita.rubricas.push(novo);
+    await gravarConfig(); fecharModal(); telaFiltros();
+  };
+  $('rCancelar').onclick = fecharModal;
+}
+function duplicarRubrica(i){ const r = JSON.parse(JSON.stringify(EST.cfg.receita.rubricas[i])); r.nome += ' (cópia)'; r.ordem = Math.max(0, ...EST.cfg.receita.rubricas.map(x=>x.ordem||0)) + 1; EST.cfg.receita.rubricas.push(r); gravarConfig().then(telaFiltros); }
+function excluirRubrica(i){ if (!confirm('Excluir rubrica?')) return; EST.cfg.receita.rubricas.splice(i,1); gravarConfig().then(telaFiltros); }
+
+/* =========================================================================
+   9b. De/Para de Unidades — Helpers e Criar Novo
+   Regras: (1) cada unidade pertence a UM único apelido; mover de um apelido
+   para outro é permitido, mas exige confirmação. (2) não pode haver dois
+   apelidos iguais (comparação sem acento/caixa).
+   ========================================================================= */
+function nomesDaUnidade(u) {
+  return (u.nomes_no_sistema || [])
+    .map(n => typeof n === 'string' ? n : (n.nome || n.nome_unidade || ''))
+    .filter(Boolean);
+}
+// Retorna o apelido ao qual a unidade já está vinculada (ou null).
+function apelidoDaUnidade(nome, ignorarIdx = -1) {
+  const k = nomeNorm(nome);
+  const us = EST.cfg.despesa.unidades || [];
+  for (let j = 0; j < us.length; j++) {
+    if (j === ignorarIdx) continue;
+    if (nomesDaUnidade(us[j]).some(n => nomeNorm(n) === k)) return us[j].apelido;
+  }
+  return null;
+}
+function apelidoJaExiste(apelido, ignorarIdx = -1) {
+  const k = nomeNorm(apelido);
+  return (EST.cfg.despesa.unidades || []).some((u, j) => j !== ignorarIdx && nomeNorm(u.apelido) === k);
+}
+
+function editarUnidade(idx) {
+  const ehEdicao = idx >= 0 && EST.cfg.despesa.unidades[idx];
+  const idxProprio = ehEdicao ? idx : -1;
+  const u = ehEdicao ? EST.cfg.despesa.unidades[idx] : { apelido: '', nomes_no_sistema: [] };
+
+  const titulo = ehEdicao ? 'Editar Apelido de Unidade' : 'Novo Apelido de Unidade';
+  const nomesAtuais = nomesDaUnidade(u);
+
+  const nomesBase = valoresUnicosDespesa('unidade');
+  const setDisp = new Set(nomesBase);
+  for (const n of nomesAtuais) {
+    if (!setDisp.has(n)) { nomesBase.push(n); setDisp.add(n); }
+  }
+
+  let vinculados = [...nomesAtuais];
+
+  // Rótulo que indica quando o nome já pertence a outro apelido
+  const rotulo = v => {
+    const outro = apelidoDaUnidade(v, idxProprio);
+    return outro ? `${v}  (já em "${outro}")` : v;
+  };
+  // Alerta quando a unidade já está em outro apelido; permite mover se confirmado
+  const podeVincular = nome => {
+    const outro = apelidoDaUnidade(nome, idxProprio);
+    if (!outro) return true;
+    return confirm(`A unidade "${nome}" já está vinculada ao apelido "${outro}".\n\nUma unidade só pode pertencer a um apelido. Deseja movê-la para este apelido?`);
+  };
+
+  const renderVinculados = () => {
+    if (!vinculados.length) return '<p class="s" style="margin:4px 0;color:var(--mu)">Nenhum nome vinculado ainda.</p>';
+    return vinculados.map((nome, i) => {
+      const opts = nomesBase.map(v =>
+        `<option value="${esc(v)}" ${v === nome ? 'selected' : ''}>${esc(rotulo(v))}</option>`
+      ).join('');
+      return `
+        <div class="row" style="margin:4px 0;align-items:center">
+          <span style="font-size:11px;color:var(--mu);width:24px">#${i+1}</span>
+          <select class="sel-vinculado" data-i="${i}" style="flex:1">${opts}</select>
+          <button class="er" data-del="${i}">Remover</button>
+        </div>`;
+    }).join('');
+  };
+
+  const renderOpcoesAdicionar = () => {
+    const faltando = nomesBase.filter(n => !vinculados.includes(n));
+    if (!faltando.length) return `<option value="">— Todos os nomes já vinculados —</option>`;
+    return `<option value="">— Selecione um nome —</option>` +
+      faltando.map(n => `<option value="${esc(n)}">${esc(rotulo(n))}</option>`).join('');
+  };
+
+  modal(`
+    <h2>${titulo}</h2>
+    <p class="s">O <b>apelido</b> é o nome consolidado (ex.: "SAÚDE"). Abaixo estão os nomes do balancete vinculados. Cada unidade só pode pertencer a um apelido.</p>
+    <div class="row">
+      <label style="flex:1">Apelido
+        <input id="uApelido" value="${esc(u.apelido || u.nome || '')}" style="width:100%" placeholder="Ex: SAÚDE, EDUCAÇÃO...">
+      </label>
+    </div>
+    <h3>Nomes no balancete vinculados a este apelido</h3>
+    <div id="uLista">${renderVinculados()}</div>
+    <h3 style="margin-top:16px">Adicionar novo nome</h3>
+    <div class="row">
+      <select id="uNovoNome" style="flex:1">${renderOpcoesAdicionar()}</select>
+      <button class="p" id="uAdd">Vincular este nome</button>
+      <button id="uAddManual">+ Digitar manualmente</button>
+    </div>
+    <div class="row" style="margin-top:20px">
+      <button class="p" id="uSalvar">Salvar</button>
+      <button id="uCancelar">Cancelar</button>
+    </div>
+  `);
+
+  const atualizarLista = () => {
+    $('uLista').innerHTML = renderVinculados();
+    religar();
+    $('uNovoNome').innerHTML = renderOpcoesAdicionar();
+  };
+
+  const religar = () => {
+    document.querySelectorAll('#uLista .sel-vinculado').forEach(sel => {
+      sel.onchange = (e) => {
+        const i = +e.target.dataset.i;
+        const novo = e.target.value;
+        if (vinculados.includes(novo)) {
+          alert('Esse nome já está vinculado a este apelido.');
+          e.target.value = vinculados[i];
+          return;
+        }
+        if (!podeVincular(novo)) { e.target.value = vinculados[i]; return; }
+        vinculados[i] = novo;
+        $('uNovoNome').innerHTML = renderOpcoesAdicionar();
+      };
+    });
+    document.querySelectorAll('#uLista [data-del]').forEach(btn => {
+      btn.onclick = (e) => {
+        vinculados.splice(+e.target.dataset.del, 1);
+        atualizarLista();
+      };
+    });
+  };
+  religar();
+
+  $('uAdd').onclick = () => {
+    const v = $('uNovoNome').value;
+    if (!v) return alert('Selecione um nome.');
+    if (vinculados.includes(v)) return;
+    if (!podeVincular(v)) return;
+    vinculados.push(v);
+    atualizarLista();
+  };
+
+  $('uAddManual').onclick = () => {
+    const v = prompt('Digite o nome exato como aparece no balancete:');
+    if (!v || !v.trim()) return;
+    const nome = v.trim();
+    if (vinculados.includes(nome)) return alert('Esse nome já está vinculado a este apelido.');
+    if (!podeVincular(nome)) return;
+    if (!nomesBase.includes(nome)) nomesBase.push(nome);
+    vinculados.push(nome);
+    atualizarLista();
+  };
+
+  $('uSalvar').onclick = async () => {
+    const novoApelido = $('uApelido').value.trim();
+    if (!novoApelido) return alert('Apelido é obrigatório.');
+    if (apelidoJaExiste(novoApelido, idxProprio)) {
+      return alert(`Já existe um apelido "${novoApelido}". Não é permitido ter dois apelidos iguais.`);
+    }
+    if (!vinculados.length) return alert('Vincule pelo menos um nome.');
+
+    // Unidades movidas (já confirmadas) saem dos outros apelidos
+    const chaves = new Set(vinculados.map(nomeNorm));
+    EST.cfg.despesa.unidades.forEach((o, j) => {
+      if (j === idxProprio) return;
+      o.nomes_no_sistema = (o.nomes_no_sistema || []).filter(n =>
+        !chaves.has(nomeNorm(typeof n === 'string' ? n : (n.nome || n.nome_unidade || ''))));
+    });
+
+    const novo = {
+      apelido: novoApelido,
+      nomes_no_sistema: vinculados.map(nome => ({ nome }))
+    };
+
+    if (ehEdicao) EST.cfg.despesa.unidades[idx] = novo;
+    else          EST.cfg.despesa.unidades.push(novo);
+
+    await gravarConfig();
+    fecharModal();
+    telaFiltros();
+  };
+
+  $('uCancelar').onclick = fecharModal;
+}
+
+function excluirUnidade(i) {
+  const u = EST.cfg.despesa.unidades[i];
+  if (!u) return;
+  if (!confirm(`Excluir o apelido "${u.apelido}"? Os nomes vinculados a ele voltarão a aparecer como "(sem de/para)" nos relatórios.`)) return;
+  EST.cfg.despesa.unidades.splice(i,1);
+  gravarConfig().then(telaFiltros);
+}
+
+/* =========================================================================
+   9c. EDITAR DE/PARA (botão "Editar" no topo da aba)
+   Lista todas as unidades encontradas nos balancetes e permite escolher o
+   apelido de cada uma. Cada unidade tem um único apelido (um <select> por
+   linha); trocar de apelido pede confirmação.
+   ========================================================================= */
+function escanearUnidades() {
+  // 1. Coleta todos os nomes de unidade importados
+  const todos = new Set();
+  for (const p of Object.values(EST.base.per)) {
+    if (p.tipo !== 'desp') continue;
+    for (const r of (p.dados||[])) {
+      if (r.unidade) todos.add(r.unidade);
+    }
+  }
+  const nomes = [...todos].sort((a,b)=>a.localeCompare(b,'pt-BR'));
+
+  const unidades = EST.cfg.despesa.unidades || [];
+  const apelidos = unidades.map(u => u.apelido);           // lista local (inclui novos criados no modal)
+  const apelidosOriginais = new Set(apelidos);
+
+  // 2. Mapeia o que já está vinculado
+  const vinculados = new Map();
+  for (const u of unidades) {
+    for (const nomeReal of nomesDaUnidade(u)) vinculados.set(nomeNorm(nomeReal), u.apelido);
+  }
+
+  const optsHtml = atual =>
+    `<option value="">— (sem de/para) —</option>` +
+    apelidos.map(a => `<option value="${esc(a)}" ${a===atual?'selected':''}>${esc(a)}</option>`).join('') +
+    `<option value="__novo__">+ Criar novo apelido…</option>`;
+
+  const celulaHtml = ap => ap ? `<span class="ok">${esc(ap)}</span>` : '<span class="wn">não vinculado</span>';
+
+  // 3. Monta as linhas da tabela
+  let htmlLinhas = '';
+  nomes.forEach((nome, i) => {
+    const ap = vinculados.get(nomeNorm(nome));
+    htmlLinhas += `<tr data-idx="${i}">
+      <td style="white-space:normal;font-size:11px">${esc(nome)}</td>
+      <td class="cel-ap">${celulaHtml(ap)}</td>
+      <td><select class="sel-apelido" data-nome="${esc(nome)}">${optsHtml(ap)}</select></td>
+    </tr>`;
+  });
+
+  modal(`
+    <h2>Editar De/Para de Unidades</h2>
+    <p class="s">Vincule cada nome do balancete ao apelido correspondente. Cada unidade pertence a <b>um único apelido</b>: ao escolher outro apelido para uma unidade já vinculada, você será avisado e poderá confirmar a troca.</p>
+    ${nomes.length===0 ? '<p class="er">Nenhuma unidade encontrada. Importe algum balancete de despesa primeiro.</p>' : `
+    <div class="w" id="wEscaneamento"><table id="tabEscaneamento">
+      <tr><th>Nome no balancete</th><th>Apelido atual</th><th>Vincular a</th></tr>
+      ${htmlLinhas}
+    </table></div>
+    <div class="row" style="margin-top:20px">
+      <button class="p" id="eSalvar">Salvar mapeamentos</button>
+      <button id="eCancelar">Cancelar</button>
+    </div>`}
+  `);
+
+  if (nomes.length === 0) {
+    const bt = document.getElementById('eCancelar');
+    if (bt) bt.onclick = fecharModal;
+    return;
+  }
+  $('eCancelar').onclick = fecharModal;
+
+  // 4. Comportamento dos selects (alerta de troca e criação de apelido sem duplicar)
+  const todosSelects = () => [...document.querySelectorAll('#tabEscaneamento .sel-apelido')];
+  todosSelects().forEach(sel => {
+    sel.dataset.prev = sel.value;
+    sel.onchange = () => {
+      const nome = sel.dataset.nome;
+      const prev = sel.dataset.prev;
+      let alvo = sel.value;
+
+      if (alvo === '__novo__') {
+        const novo = (prompt(`Novo apelido para "${nome}":`) || '').trim();
+        if (!novo) { sel.value = prev; return; }
+        const existente = apelidos.find(a => nomeNorm(a) === nomeNorm(novo));
+        if (existente) {
+          alert(`Já existe o apelido "${existente}". Não é permitido ter dois apelidos iguais — escolha-o na lista.`);
+          sel.value = prev;
+          return;
+        }
+        apelidos.push(novo);
+        todosSelects().forEach(s => {
+          s.insertBefore(new Option(novo, novo), s.querySelector('option[value="__novo__"]'));
+        });
+        sel.value = novo;
+        alvo = novo;
+      }
+
+      // A unidade já estava vinculada a outro apelido -> alerta, mas permite mover
+      if (alvo && prev && alvo !== prev) {
+        const ok = confirm(`A unidade "${nome}" já está vinculada ao apelido "${prev}".\n\nUma unidade só pode pertencer a um apelido. Deseja movê-la para "${alvo}"?`);
+        if (!ok) { sel.value = prev; return; }
+      }
+
+      sel.dataset.prev = alvo;
+      sel.closest('tr').querySelector('.cel-ap').innerHTML = celulaHtml(alvo);
+    };
+  });
+
+  // 5. Salvar mapeamentos
+  $('eSalvar').onclick = async () => {
+    // apelido -> (nome normalizado -> nome)
+    const mapa = new Map();
+    const origPorAp = new Map();
+    for (const u of unidades) {
+      origPorAp.set(u.apelido, u);
+      const m = new Map();
+      for (const n of nomesDaUnidade(u)) m.set(nomeNorm(n), n);
+      mapa.set(u.apelido, m);
+    }
+    for (const sel of todosSelects()) {
+      const nome = sel.dataset.nome;
+      const alvo = sel.value;
+      const k = nomeNorm(nome);
+      for (const m of mapa.values()) m.delete(k);   // garante um único apelido por unidade
+      if (!alvo || alvo === '__novo__') continue;
+      if (!mapa.has(alvo)) mapa.set(alvo, new Map());
+      mapa.get(alvo).set(k, nome);
+    }
+    EST.cfg.despesa.unidades = [...mapa.entries()]
+      .filter(([ap, m]) => m.size > 0 || apelidosOriginais.has(ap))
+      .map(([ap, m]) => ({
+        ...(origPorAp.get(ap) || {}),
+        apelido: ap,
+        nomes_no_sistema: [...m.values()].map(n => ({ nome: n }))
+      }));
+    await gravarConfig();
+    fecharModal();
+    telaFiltros();
+    alert('Mapeamentos salvos.');
+  };
+}
+
+/* =========================================================================
+   10. RELATÓRIOS E CONFIGURAÇÕES
+   ========================================================================= */
+async function telaRelatorios() {
+  $('pn').innerHTML = `<div class="card"><h2>Relatórios Gerenciais</h2>
+    <p class="s">Os relatórios são gerados em arquivos HTML próprios e utilizam a base de dados atual.</p>
+    <div id="listaRel">Carregando…</div></div>`;
+  let lista = [];
+  try { lista = await (await fetch('relatorios/index.json', {cache:'no-store'})).json(); }
+  catch(e) { if ($('listaRel')) $('listaRel').innerHTML = '<p class="er">Não foi possível ler o índice de relatórios (relatorios/index.json).</p>'; return; }
+  if (!$('listaRel')) return;
+  $('listaRel').innerHTML = lista.length ? lista.map(r => `<div class="card" style="display:flex;justify-content:space-between;align-items:center;">
+      <div><b style="font-size:16px;color:var(--ac)">${esc(r.nome)}</b><br><span class="s">${esc(r.desc||'')}</span></div>
+      <a href="relatorios/${encodeURI(r.arq)}" target="_blank"><button class="p">Abrir Relatório</button></a>
+    </div>`).join('')
+    : '<p class="s">Nenhum relatório cadastrado no índice.</p>';
+}
+
+function telaConfig() {
+  const c = EST.cfg;
+  let h = `<div class="card"><h2>Configurações Gerais</h2>
+    <div class="row"><label>Nome do órgão <input id="cNome" value="${esc(c.geral?.nome_orgao||'')}" size="50"></label>
+    <label>Município <input id="cMun" value="${esc(c.geral?.municipio||'')}" size="30"></label></div>
+    <div class="row"><button class="p" id="cSalvarGeral">Salvar Informações</button></div>
+  </div>
+
+  <div class="card"><h2>Sincronização com Pasta Local (Opcional)</h2>
+    <p class="s">Escolha uma pasta no seu computador para salvar automaticamente os arquivos de backup (base.json, configuracao.json).</p>
+    <div class="row">
+      <button id="btnEscolherPasta" class="p">Escolher Pasta Padrão</button>
+      <span class="s" style="font-weight:600">${EST.dirHandle ? 'Pasta conectada: ' + esc(EST.dirHandle.name) : 'Nenhuma pasta conectada'}</span>
+    </div>
+    <div class="row"><button id="btnSyncDisco" ${EST.dirHandle ? '' : 'disabled'}>Sincronizar Base para a Pasta</button></div>
+  </div>
+
+  <div class="card">
+    <h2>Backup em Arquivo</h2>
+    <p class="s">Exporta base + configuração + dicionários num único arquivo .json para segurança.</p>
+    <div class="row">
+      <button class="p" id="btnBackupExp">Exportar Backup</button>
+      <button id="btnBackupImp">Importar Backup</button>
+      <input type="file" id="fileBackup" accept=".json" hidden>
+      <span class="s" id="msgBackup"></span>
+    </div>
+  </div>`;
+  $('pn').innerHTML = h;
+  
+  $('cSalvarGeral').onclick = async () => {
+    c.geral.nome_orgao = $('cNome').value.trim();
+    c.geral.municipio = $('cMun').value.trim();
+    await gravarConfig(); alert('Configurações salvas.');
+  };
+  $('btnEscolherPasta').onclick = async () => {
+    const hDir = await escolherPasta();
+    if (hDir) { await gravarBase(); telaConfig(); }
+  };
+  $('btnSyncDisco').onclick = async () => {
+    await gravarBase(); await gravarConfig(); await gravarDic();
+    alert('Base e configurações sincronizadas para a pasta com sucesso.');
+  };
+  $('btnBackupExp').onclick = () => {
+    const pacote = { versao:1, exportado_em:new Date().toISOString(), base:EST.base, configuracao:EST.cfg, dicionarios:EST.dic };
+    baixarArquivo(`backup_orcamentario_${new Date().toISOString().slice(0,10)}.json`, JSON.stringify(pacote, null, 1));
+  };
+  $('btnBackupImp').onclick = () => $('fileBackup').click();
+  $('fileBackup').onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    if (!confirm('Isso substituirá a base atual. Continuar?')) return;
+    try {
+      const pacote = JSON.parse(await f.text());
+      if (pacote.base && pacote.configuracao) { EST.base = pacote.base; EST.cfg = pacote.configuracao; EST.dic = pacote.dicionarios || EST.dic; }
+      else if (pacote.per) { EST.base = pacote; }
+      else { throw new Error('Arquivo não reconhecido.'); }
+      await gravarBase(); await gravarConfig(); await gravarDic();
+      alert('Backup importado com sucesso.'); telaConfig();
+    } catch(err) { alert('Erro: ' + err.message); }
+  };
+}
+
+/* =========================================================================
+   11. REGRAS DE EXCLUSÃO E OUTROS
+   ========================================================================= */
+const EXCL_CAMPOS={desp:[['fonte','Fonte'],['unidade','Unidade'],['uo_cod','Cód. da unidade orçamentária'],['acao','Ação'],['elemento','Elemento'],['natureza','Natureza'],['funcao','Função']],rec:[['fonte','Fonte'],['codigo','Código da receita'],['descricao','Descrição']]};
+function exclRegras(tipo){ return ((EST.cfg&&EST.cfg.exclusoes)||[]).filter(r=>r.tipo===tipo); }
+function regraCasa(r,x){ const v=String(x[r.campo]??'').trim().toLowerCase(), a=String(r.valor).trim().toLowerCase();
+  return r.op==='começa com' ? v.startsWith(a) : r.op==='contém' ? v.includes(a) : v===a; }
+function aplicarExclusoes(regs,tipo){ const R=exclRegras(tipo); if(!R.length) return {ficam:regs,excl:[]};
+  const ficam=[],excl=[]; regs.forEach(x=>(R.some(r=>regraCasa(r,x))?excl:ficam).push(x)); return {ficam,excl}; }
+function infoExcl(regs,ex,tipo){ const c={}; regs.forEach(x=>{const k=x.fonte??'—'; c[k]=(c[k]||0)+1;});
+  return `<p class="s">Fontes nesta importação: ${Object.entries(c).sort().map(([k,n])=>`<b>${k}</b> (${n})`).join(' · ')}</p>`+
+   (ex.excl.length?`<div class="k wn">⚠ ${ex.excl.length} registro(s) excluído(s) pelas regras de exclusão; ficam ${ex.ficam.length}. Os totais e as conferências acima são os do balancete completo.</div>`:''); }
+function renderExcl(){ const pn=$('pn'); if(!pn||!EST.cfg) return;
+  const R=EST.cfg.exclusoes||[], t0=$('tipoImp')?$('tipoImp').value:'desp', nomeT={desp:'Despesa',rec:'Receita'};
+  const optC=t=>EXCL_CAMPOS[t].map(([k,n])=>`<option value="${k}">${n}</option>`).join('');
+  pn.insertAdjacentHTML('beforeend',`<div class="card" id="cardExcl"><h3>Regras de exclusão</h3>
+   <p class="s">Registros que casarem com uma regra são ignorados em toda importação (a leitura do balancete continua completa; só a gravação na base muda). Ex.: Despesa · Fonte · igual a · 4.</p>
+   ${R.length?'<div class="w" style="max-height:none"><table><tr><th>Tipo</th><th>Campo</th><th>Condição</th><th>Valor</th><th></th></tr>'+R.map((r,i)=>`<tr><td>${nomeT[r.tipo]}</td><td>${esc((EXCL_CAMPOS[r.tipo].find(c=>c[0]===r.campo)||[0,r.campo])[1])}</td><td>${esc(r.op)}</td><td>${esc(r.valor)}</td><td><button data-exdel="${i}">Remover</button></td></tr>`).join('')+'</table></div>':'<p class="s">Nenhuma regra cadastrada.</p>'}
+   <div class="row"><select id="exTipo"><option value="desp" ${t0==='desp'?'selected':''}>Despesa</option><option value="rec" ${t0==='rec'?'selected':''}>Receita</option></select>
+   <select id="exCampo">${optC(t0)}</select><select id="exOp"><option>igual a</option><option>começa com</option><option>contém</option></select>
+   <input id="exValor" placeholder="valor (ex.: 4)" style="width:140px"><button class="p" id="exAdd">Adicionar regra</button>
+   <button id="exAplicar" ${R.length?'':'disabled'}>Aplicar à base já salva</button></div></div>`);
+  $('exTipo').onchange=e=>{ $('exCampo').innerHTML=optC(e.target.value); };
+  $('exAdd').onclick=async()=>{ const v=$('exValor').value.trim(); if(!v) return alert('Informe o valor.');
+    EST.cfg.exclusoes=EST.cfg.exclusoes||[]; EST.cfg.exclusoes.push({tipo:$('exTipo').value,campo:$('exCampo').value,op:$('exOp').value,valor:v}); await gravarConfig(); telaImportar(); };
+  pn.querySelectorAll('[data-exdel]').forEach(b=>b.onclick=async()=>{ EST.cfg.exclusoes.splice(+b.dataset.exdel,1); await gravarConfig(); telaImportar(); });
+  $('exAplicar').onclick=async()=>{ let tot=0,pers=0; const plano=[];
+    for(const p of Object.values(EST.base.per)){ const ex=aplicarExclusoes(p.dados||[],p.tipo); if(ex.excl.length){ plano.push([p,ex]); tot+=ex.excl.length; pers++; } }
+    if(!tot) return alert('Nenhum registro salvo casa com as regras.');
+    if(!confirm('Remover '+tot+' registro(s) de '+pers+' período(s) já salvos? Para recuperá-los será preciso importar o balancete de novo.')) return;
+    plano.forEach(([p,ex])=>{ p.dados=ex.ficam; p.n=ex.ficam.length; });
+    await gravarBase(); alert(tot+' registro(s) removido(s).'); telaImportar(); }; }
+
+// Intercepta o telaImportar para adicionar a renderização das regras de exclusão
+{ const _ti2=telaImportar; telaImportar=function(){ _ti2(); renderExcl(); }; }
+
+window.addEventListener('load', init);
+</script>
+</body>
+</html>

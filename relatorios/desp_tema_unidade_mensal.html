@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><title>Despesas — Tema por Unidade (Mensal)</title></head>
+<body>
+<script src="comum.js?v=10"></script>
+<script src="desp_paginas.js?v=10"></script>
+<script>
+iniciarRelatorio({
+  titulo: 'Despesas - Tema por Unidade',
+  tema: 'desp',
+  opcoes: [
+    { id:'oCapa', rotulo:'Capa', padrao:true }
+  ],
+  async gerar({ a, P, M, opt }) {
+    if (opt('oCapa')) capa(`DESPESAS - ${MESES[M-1].toUpperCase()}/${String(a).slice(2)}`, '', '');
+
+    const temas = DSP.temas();
+    
+    for (const tema of temas) {
+      // Tenta gerar Recurso Próprio
+      // A função já checa se há dados e retorna cedo se não houver,
+      // mas isso evita chamar a função à toa.
+      
+      DSP.temaUnidade('ft01', tema, a, P, M);
+      DSP.temaUnidade('outras', tema, a, P, M);
+    }
+  }
+});
+</script>
+</body>
+</html>
