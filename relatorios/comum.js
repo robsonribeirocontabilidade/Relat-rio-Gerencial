@@ -313,7 +313,7 @@ const LAY_CSS = `
 .lt-sub{font:26pt Arial,sans-serif;color:#7f7f7f;text-align:center;margin:0}
 .lt-band{background:#eef0f7;color:#222;font:300 15pt 'Segoe UI Light','Gill Sans','Trebuchet MS',Arial,sans-serif;text-align:center;padding:1mm 0;margin:0 0 1mm;letter-spacing:.4px}
 .lt-cap{font-size:7pt;color:#444;margin:1mm 0 0}
-.ac{display:flex;justify-content:space-between;gap:6px}.ac i{font-style:normal}.ac b{font-weight:inherit}
+.ac{display:inline-flex;justify-content:space-between;gap:6px;width:100%;}.ac i{font-style:normal}.ac b{font-weight:inherit}
 .rt .gap{background:none!important;border:0!important;padding:0!important;width:3mm}
 .rt th.blank{background:none!important;border:0!important}
 /* receitas: resumo / variação */
@@ -609,8 +609,8 @@ function chartXL(lab, ser, titulo, pref, opt) {
   pref = pref || ''; opt = opt || {};
   if (!ser.some(s => s.v && s.v.some(v => Math.abs(v||0) > 0.004))) return '';
   const tab = !!opt.tabela;                       // tabela de valores sob o gráfico (como o modelo)
-  const w=560, pl=pref?104:84, pr=12, pt=36, W=w-pl-pr, H=tab?170:159, rowT=11.5;
-  const h = tab ? pt + H + 20 + ser.length*rowT + 8 : 235;
+  const w=opt.w||560, pl=pref?104:84, pr=12, pt=36, W=w-pl-pr, H=tab?170:(opt.h?opt.h-76:159), rowT=11.5;
+  const h = tab ? pt + H + 20 + ser.length*rowT + 8 : (opt.h||235);
   const mx = Math.max(1, ...ser.flatMap(s => s.v.map(x => x||0)));
   const raw = mx/5, pw = Math.pow(10, Math.floor(Math.log10(raw))), f = [1,2,2.5,5,10].find(k => k*pw >= raw), step = f*pw;
   const n = Math.max(1, Math.ceil(mx/step));
@@ -620,7 +620,7 @@ function chartXL(lab, ser, titulo, pref, opt) {
   let o = `<svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto" font-family="Arial" font-size="9"><defs>${defs}</defs><rect x=".5" y=".5" width="${w-1}" height="${h-1}" fill="#fff" stroke="#d9d9d9"/>`;
   o += `<text x="${w/2}" y="21" text-anchor="middle" font-size="13" fill="#595959">${esc(titulo||'')}</text>`;
   for (let i=0;i<=n;i++) { const y = pt+H-H*i/n; o += `<line x1="${pl}" x2="${w-pr}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" stroke="#d9d9d9"/><text x="${pl-5}" y="${(y+3).toFixed(1)}" text-anchor="end" fill="#595959">${i?pref+nf(step*i,2):'-'}</text>`; }
-  const g = W/lab.length, bw = Math.min(g*(tab?0.34:0.27), 20), cl = bw*ser.length + bw*0.2*(ser.length-1), top = step*n;
+  const g = W/lab.length, bw = Math.min(g*(tab?0.34:0.27), 20, g*0.85/(ser.length*1.2-0.2)), cl = bw*ser.length + bw*0.2*(ser.length-1), top = step*n;
   const short = v => !v || Math.abs(v) < 0.005 ? '-' : (v>=1e6 ? nf(v/1e6,2)+' mi' : v>=1e3 ? nf(v/1e3,1)+' mil' : nf(v,0));
   const yMes = pt + H + 13;
   if (tab) o += `<rect x="${pl-1}" y="${pt+H+3}" width="${W+1}" height="${16 + ser.length*rowT}" fill="none" stroke="#d9d9d9"/>`;
