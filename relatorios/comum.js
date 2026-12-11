@@ -154,6 +154,13 @@ function calcularDespesa(visao, metrica='liquidado') {
    (deduções já vêm negativas no balancete; multiplicar por -1 as tornaria positivas). */
 function valorComSinal(rub, v) { return rub.sinal === -1 ? -Math.abs(v) : v; }
 
+const _avConf = new Set();
+function avisarConflitoReceita(visao, r, rubs) {
+  const k = rubs.map(x => x.nome).join(' | ') + '#' + r.codigo;
+  if (_avConf.has(k)) return; _avConf.add(k);
+  console.warn(`[receita ${visao}] o código ${r.codigo} casa com mais de uma rubrica (${rubs.map(x=>x.nome).join(', ')}); ficou só na primeira (pela ordem).`);
+}
+
 function calcularReceita(visao, campo='mes') {
   const cfg = CTX.cfg;
   const anos = [CTX.P, CTX.a];
@@ -166,46 +173,50 @@ function calcularReceita(visao, campo='mes') {
       regs.push({ r, ano:p.ano, m:p.mes, v:r[campo]||0, fonte:r.fonte });
     }
   }
-  const totalBloco = {}; for (const a of anos) totalBloco[a] = Array(12).fill(0);
-  for (const x of regs) totalBloco[x.ano][x.m-1] += x.v;
-
-  const fontesFt01  = fontesDaVisao('ft01')  || [1];
-  const fontesOutras = fontesDaVisao('outras') || [2,3,4,5,6,7,8,9];
-
-  function serieDaRubrica(rub) {
-    const out = {}; for (const a of anos) out[a] = Array(12).fill(0);
-    const universos = visao === 'consolidado' ? [fontesFt01, fontesOutras] : [fontesVisao];
-    for (const uf of universos) {
-      for (const x of regs) {
-        if (uf && x.fonte!=null && !uf.includes(x.fonte)) continue;
-        const c = x.r.codigo;
-        if (!((rub.prefixos||[]).some(p=>c.startsWith(p)) || (rub.codigos_exatos||[]).includes(c))) continue;
-        if (rub.a_partir_de && x.ano < rub.a_partir_de) continue;
-        out[x.ano][x.m-1] += valorComSinal(rub, x.v);
-      }
+  /* Regra única de casamento (mesma do editor de rubricas):
+       - se a rubrica tem `fontes`, a fonte do registro precisa estar na lista;
+       - se tem prefixos/códigos exatos, o código precisa bater (interseção com a fonte);
+       - rubrica `por_fonte` sem código casa só pela fonte. */
+  const casa = (rub, r) => {
+    const temFontes = Array.isArray(rub.fontes) && rub.fontes.length > 0;
+    if (temFontes) { const f = r.fonte == null ? null : parseInt(r.fonte, 10); if (!rub.fontes.map(Number).includes(f)) return false; }
+    else if (rub.tipo === 'por_fonte') return false;
+    const temCodigo = (rub.prefixos && rub.prefixos.length) || (rub.codigos_exatos && rub.codigos_exatos.length);
+    if (temCodigo) {
+      const c = String(r.codigo || '');
+      return !!((rub.codigos_exatos||[]).includes(c) || (rub.prefixos||[]).some(p => c.startsWith(p)));
     }
-    return out;
-  }
+    return temFontes;
+  };
 
-  const itens = [];
-  for (const rub of (cfg.receita.rubricas||[])) {
-    if (rub.tipo==='residual_receita' || rub.tipo==='por_fonte') continue;
-    itens.push({ nome:rub.nome, tipo:'criterio', sinal: rub.sinal===-1 ? -1 : 1, series: serieDaRubrica(rub) });
-  }
-  for (const rub of (cfg.receita.rubricas||[])) {
-    if (rub.tipo !== 'por_fonte') continue;
-    const s = {}; for (const a of anos) s[a] = Array(12).fill(0);
-    for (const x of regs) {
-      if (!(rub.fontes||[]).includes(x.fonte)) continue;
-      if (rub.a_partir_de && x.ano < rub.a_partir_de) continue;
-      s[x.ano][x.m-1] += valorComSinal(rub, x.v);
+  const rubs = (cfg.receita.rubricas||[]).filter(r => r.tipo !== 'residual_receita');
+  const itens = [], itemDe = new Map();
+  for (const rub of rubs) if (rub.tipo !== 'por_fonte') { const it = { nome:rub.nome, tipo:'criterio', sinal: rub.sinal===-1 ? -1 : 1, series:{} }; for (const a of anos) it.series[a] = Array(12).fill(0); itens.push(it); itemDe.set(rub, it); }
+  for (const rub of rubs) if (rub.tipo === 'por_fonte')  { const it = { nome:rub.nome, tipo:'por_fonte', sinal: rub.sinal===-1 ? -1 : 1, series:{} }; for (const a of anos) it.series[a] = Array(12).fill(0); itens.push(it); itemDe.set(rub, it); }
+
+  /* Cada registro vai para UMA rubrica (a primeira, pela "ordem"); o que não casar com nenhuma é o RESIDUAL
+     do próprio grupo (ft01, outras ou consolidado). O residual é somado direto, não por subtração. */
+  const prioridade = rubs.map((r,k) => ({ r, k })).sort((p,q) => ((p.r.ordem||9999) - (q.r.ordem||9999)) || (p.k - q.k)).map(p => p.r);
+  const totalBloco = {}, outras = {};
+  for (const a of anos) { totalBloco[a] = Array(12).fill(0); outras[a] = Array(12).fill(0); }
+  for (const x of regs) {
+    const alvo = prioridade.filter(rub => (!rub.a_partir_de || x.ano >= rub.a_partir_de) && casa(rub, x.r));
+    if (alvo.length) {
+      const v = valorComSinal(alvo[0], x.v);
+      itemDe.get(alvo[0]).series[x.ano][x.m-1] += v;
+      totalBloco[x.ano][x.m-1] += v;
+      if (alvo.length > 1) avisarConflitoReceita(visao, x.r, alvo);
+    } else {
+      outras[x.ano][x.m-1] += x.v;
+      totalBloco[x.ano][x.m-1] += x.v;
     }
-    itens.push({ nome:rub.nome, tipo:'por_fonte', sinal: rub.sinal===-1 ? -1 : 1, series:s });
   }
-  const somaItens = {}; for (const a of anos) somaItens[a] = Array(12).fill(0);
-  for (const it of itens) for (const a of anos) for (let m=0;m<12;m++) somaItens[a][m] += it.series[a][m];
-  const outras = {}; for (const a of anos) outras[a] = Array(12).fill(0);
-  for (const a of anos) for (let m=0;m<12;m++) outras[a][m] = totalBloco[a][m] - somaItens[a][m];
+  if (visao === 'consolidado') {
+    const fe = [...fontesDaVisao('ft01')||[], ...fontesDaVisao('outras')||[]];
+    const fora = regs.filter(x => x.fonte == null || !fe.includes(x.fonte));
+    if (fora.length && !calcularReceita._avFora) { calcularReceita._avFora = true;
+      console.warn(`[receita] ${fora.length} registro(s) com fonte vazia ou fora das listas de Recurso Próprio/Outras Fontes: entram no Consolidado, mas não somam em nenhum dos dois grupos.`, fora.slice(0,5).map(x => x.r.codigo + ' (fonte ' + x.fonte + ')')); }
+  }
 
   const totais = {}; for (const a of anos) totais[a] = Array(12).fill(0);
   const itensPorNome = {}; for (const it of itens) itensPorNome[it.nome] = it;
