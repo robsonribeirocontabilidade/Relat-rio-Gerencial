@@ -16,7 +16,7 @@ DSP.ap = r => {
   return DSP._mapa.get(norm(r.unidade)) || '(sem de/para)';
 };
 DSP.temas = () => (CTX.cfg.despesa.temas||[]).filter(t =>
-  !['valor_fixo','residual','total','reservado_zero'].includes(t.tipo) && regrasDoTema(t).length);
+  !['valor_fixo','residual','total','reservado_zero'].includes(t.tipo) && temIncluir(t));
 DSP.casa = (r, t, p) => casaTema(r, t, p && p.ano, p && p.mes);   // exclusivo: cada registro pertence a um só tema (ver comum.js)
 
 /* página padrão: título preto no topo (como o modelo) + conteúdo */
