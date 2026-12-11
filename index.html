@@ -282,7 +282,7 @@ function parseDespesa(texto, ano, mes, opt) {
       atividade: x.atividade||'', programa: x.programa||'',
       funcao: x.funcao||'', subfuncao: x.subfuncao_cod||'',
       elemento: x.elemento||'', subelemento: x.subelemento||'', natureza: x.natureza||'',
-      aplicacao: String(x.natureza||'').slice(0,6), categoria: x.categoria||'', grupo: x.grupo||'', modalidade: x.modalidade||'',
+      categoria: String(x.natureza||'').slice(0,6),
       fonte: x.fonte != null ? parseInt(x.fonte,10) : null,
       empenhado: x.empenhado||0, liquidado: x.liquidado||0, pago: x.pago||0,
       dotacao_inicial: dot.dotacao_inicial, dotacao_atual: dot.dotacao_atual,
@@ -935,19 +935,13 @@ function modal(html) {
 function fecharModal(){ $('modalHost').innerHTML = ''; }
 
 /* ---- Motor de filtros de tema: MESMA lógica do comum.js (manter os dois em sincronia). Usado na lista e na pré-visualização. ---- */
-/* categoria econômica (3=corrente, 4=capital), grupo e modalidade de aplicação (ex.: 50, 90) vêm da natureza "C.G.MM.EE"; usa o campo gravado ou deriva da natureza (bases antigas não precisam reimportar) */
+/* categoria econômica = código C.G.MM da natureza (ex.: 3.3.90, 4.4.50); derivada da natureza, então bases antigas não precisam reimportar */
 const campoReg = (reg, campo) => {
-  const v = reg[campo];
-  if (v != null && v !== '') return v;
-  const n = String(reg.natureza || '');
-  if (campo === 'categoria') return n[0] || '';
-  if (campo === 'grupo') return n[2] || '';
-  if (campo === 'modalidade') return n.slice(4, 6);
-  if (campo === 'aplicacao') return n.slice(0, 6);
-  return v;
+  if (campo === 'categoria') { const n = String(reg.natureza || ''); if (n.length >= 6) return n.slice(0, 6); }
+  return reg[campo];
 };
 const MOTOR = (() => {
-  const NUM = ['categoria','grupo','modalidade','elemento','subelemento','fonte','atividade','programa','funcao','subfuncao'];
+  const NUM = ['elemento','subelemento','fonte','atividade','programa','funcao','subfuncao'];
   function okCond(reg, cond) {
     const v = campoReg(reg, cond.campo), N = NUM.includes(cond.campo);
     const val = N ? parseInt(cond.valor,10) : String(cond.valor||'').trim();
@@ -1004,7 +998,7 @@ function descRegra(g) {
 /* --- Editar Tema: lista de regras (INCLUI / EXCETO), cada uma com condições e período opcional --- */
 function editarTema(i) {
   const t = i>=0 ? JSON.parse(JSON.stringify(EST.cfg.despesa.temas[i])) : { nome:'', tipo:'criterio', ordem: Math.max(0,...EST.cfg.despesa.temas.map(x=>x.ordem||0))+1 };
-  const campos = ['unidade','subfuncao','atividade','programa','aplicacao','categoria','grupo','modalidade','elemento','subelemento','fonte','funcao','acao'];
+  const campos = ['unidade','subfuncao','atividade','programa','categoria','elemento','subelemento','fonte','funcao','acao'];
   const ops = ['=','<>','em','começa com','>','<'];
   const tipos = ['criterio','valor_fixo','residual','reservado_zero','total'];
   const ESPECIAIS = ['valor_fixo','residual','total','reservado_zero'];
@@ -1746,7 +1740,7 @@ function telaConfig() {
 /* =========================================================================
    11. REGRAS DE EXCLUSÃO E OUTROS
    ========================================================================= */
-const EXCL_CAMPOS={desp:[['fonte','Fonte'],['unidade','Unidade'],['uo_cod','Cód. da unidade orçamentária'],['acao','Ação'],['aplicacao','Aplicação (C.G.MM)'],['categoria','Categoria econômica'],['modalidade','Modalidade'],['elemento','Elemento'],['natureza','Natureza'],['funcao','Função']],rec:[['fonte','Fonte'],['codigo','Código da receita'],['descricao','Descrição']]};
+const EXCL_CAMPOS={desp:[['fonte','Fonte'],['unidade','Unidade'],['uo_cod','Cód. da unidade orçamentária'],['acao','Ação'],['categoria','Categoria econômica'],['elemento','Elemento'],['natureza','Natureza'],['funcao','Função']],rec:[['fonte','Fonte'],['codigo','Código da receita'],['descricao','Descrição']]};
 function exclRegras(tipo){ return ((EST.cfg&&EST.cfg.exclusoes)||[]).filter(r=>r.tipo===tipo); }
 function regraCasa(r,x){ const v=String(campoReg(x,r.campo)??'').trim().toLowerCase(), a=String(r.valor).trim().toLowerCase();
   return r.op==='começa com' ? v.startsWith(a) : r.op==='contém' ? v.includes(a) : v===a; }
