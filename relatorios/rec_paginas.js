@@ -36,11 +36,15 @@ REC.totais = (v, M) => {
   const redutoras = Rc.itens.filter(i => i.sinal === -1);   // todas as rubricas marcadas como "Subtrair (−)"
   const g = (S, y, ac) => ac ? somaAcum(S, y, M) : somaMes(S, y, M);
   const d = (y, ac) => redutoras.reduce((t, i) => t + g(i.series, y, ac), 0);
+  /* Receita sem as rubricas redutoras do próprio grupo: assim Próprio + Outras + Deduções não conta a dedução duas vezes. */
+  const bruta = (R, y, ac) => g(R.totalBloco, y, ac) - R.itens.filter(i => i.sinal === -1).reduce((t, i) => t + g(i.series, y, ac), 0);
+  const prop = (y,ac) => bruta(Rf, y, ac), outr = (y,ac) => bruta(Ro, y, ac);
   return {
-    prop: (y,ac) => g(Rf.totalBloco, y, ac),
-    outr: (y,ac) => g(Ro.totalBloco, y, ac),
-    ded : d,
-    tot : (y,ac) => { const R = v==='ft01' ? Rf : v==='outras' ? Ro : Rc, base = g(R.totalBloco, y, ac); return (BASE_BRUTA && v==='consolidado') ? base - d(y,ac) : base; }
+    prop, outr, ded: d,
+    /* "Total receitas" = Total rec. próprio + Total outras fontes + Deduções (exatamente as linhas acima dele) */
+    tot : (y,ac) => prop(y,ac) + outr(y,ac) + d(y,ac),
+    /* base dos percentuais (% da receita) — inalterada */
+    base: (y,ac) => { const R = v==='ft01' ? Rf : v==='outras' ? Ro : Rc, b = g(R.totalBloco, y, ac); return (BASE_BRUTA && v==='consolidado') ? b - d(y,ac) : b; }
   };
 };
 
@@ -48,7 +52,7 @@ REC.totais = (v, M) => {
 REC.resumo = (v, a, P, M) => {
   const mesNome = MESES[M-1].toUpperCase(), { R, item } = REC.calc(v), nomes = REC.nomes('resumo_mensal'), T = REC.totais(v, M);
   const noMes = (n,y) => somaMes(REC.ser(item,n,a,P), y, M), ac = (n,y) => somaAcum(REC.ser(item,n,a,P), y, M);
-  const bM = T.tot(a,false), bP = T.tot(P,true), bA = T.tot(a,true);
+  const bM = T.base(a,false), bP = T.base(P,true), bA = T.base(a,true);
   const rows = nomes.map(n => ({ c:[esc(n), AC(noMes(n,a)), SH(noMes(n,a),bM), null, AC(ac(n,P)), SH(ac(n,P),bP), null, AC(ac(n,a)), SH(ac(n,a),bA)] }));
   const RS = REC.resto(R, nomes), om = y => somaMes(RS,y,M), oa = y => somaAcum(RS,y,M);
   if (Math.abs(om(a)) + Math.abs(oa(a)) + Math.abs(oa(P)) > 0.005)
