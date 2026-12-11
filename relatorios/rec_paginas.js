@@ -3,6 +3,7 @@
    (resumo, % variação, receitas mensais, comparativos e rosca).
    Usado por rec.html, rec_resumo.html, rec_variacao.html, rec_mensal.html,
    rec_comparativo.html e rec_donut.html. Depende de comum.js.
+   v12: rec_mensal — quadro "Variação do período" e linha "Variação mensal" passam a usar o TOTAL consolidado na visão consolidada (antes usavam só a receita própria); inclui linha TOTAL RECEITAS.
    v11: Resumo e % Variação agora têm a mesma régua de coluna (via CSS em comum.js)
    e o Resumo inclui as linhas de totais para igualar a altura com o Variação.
    ============================================================================= */
@@ -96,22 +97,24 @@ REC.variacao = (v, a, P, M) => {
 /* ---------- RECEITAS MENSAIS (2 anos na mesma página) ---------- */
 REC.mensal = (v, a, P, M) => {
   const { item } = REC.calc(v), nomes = REC.nomes('mensal');
-  const Rf = calcularReceita('ft01','mes'), Ro = calcularReceita('outras','mes'), suf = REC.suf(v);
+  const Rf = calcularReceita('ft01','mes'), Ro = calcularReceita('outras','mes'), Rc = calcularReceita('consolidado','mes'), suf = REC.suf(v);
+  /* Base da variação: ft01 → própria; outras → outras fontes; consolidado → TOTAL consolidado (própria + outras + deduções). */
+  const BV = v === 'outras' ? Ro : v === 'ft01' ? Rf : Rc;
   const tot = (S, ano) => [...S.totalBloco[ano].map(x => F(x)), F(sum(S.totalBloco[ano]))];
   let html = '', todas = [];
   for (const ano of [P, a]) {
     const rows = nomes.map(n => { const s = REC.ser(item,n,a,P)[ano]; return { c:[esc(n), ...s.map(x => F(x)), F(sum(s))] }; });
     if (v !== 'ft01')    rows.push({ k:'b', c:['TOTAL RECEITA OUTRAS FONTES', ...tot(Ro, ano)] });
     if (v !== 'outras')  rows.push({ k:'b', c:['TOTAL RECEITA PRÓPRIA', ...tot(Rf, ano)] });
+    if (v === 'consolidado') rows.push({ k:'b', c:['TOTAL RECEITAS', ...tot(Rc, ano)] });
     if (ano === a) {
-      const B = v === 'outras' ? Ro : Rf;
       rows.push({ k:'sp', c:Array(14).fill(null) });
-      rows.push({ k:'vm', c:['Variação mensal', ...ar12(m => m<=M ? PC(B.totalBloco[P][m-1], B.totalBloco[a][m-1]) : ''), ''] });
+      rows.push({ k:'vm', c:['Variação mensal', ...ar12(m => m<=M ? PC(BV.totalBloco[P][m-1], BV.totalBloco[a][m-1]) : ''), ''] });
     }
     todas = todas.concat(rows);
     html += `<div class="lt-band">RECEITAS MENSAIS ${ano}${suf}</div>` + RT(['RECEITAS', ...MC, 'Total'], rows, 't-men') + '<div style="height:3mm"></div>';
   }
-  const B = v === 'outras' ? Ro : Rf, accP = somaAcum(B.totalBloco, P, M), accA = somaAcum(B.totalBloco, a, M);
+  const accP = somaAcum(BV.totalBloco, P, M), accA = somaAcum(BV.totalBloco, a, M);
   html += RT([{ t:'Variação do período', cs:2 }], [
     { c:[`Receita de Jan a ${MC[M-1]}/${P}`, F(accP)] },
     { c:[`Receita de Jan a ${MC[M-1]}/${a}`, F(accA)] },
