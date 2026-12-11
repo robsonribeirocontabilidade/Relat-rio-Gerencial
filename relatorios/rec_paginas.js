@@ -16,6 +16,16 @@ const _z = () => Array(12).fill(0);
 REC.suf = v => v==='ft01' ? ' - RECURSO PRÓPRIO' : v==='outras' ? ' - OUTRAS FONTES' : '';
 REC.nomes = k => { const L = ((CTX.cfg.receita.relatorios_layout||{})[k]) || {}; return L.rubricas || (CTX.cfg.receita.rubricas||[]).filter(r=>!r.tipo).map(r=>r.nome); };
 REC.calc = (v, campo) => { const R = calcularReceita(v, campo||'mes'), item = {}; for (const it of R.itens) item[it.nome] = it; return { R, item }; };
+/* REMANESCENTE ("OUTRAS RECEITAS"): tudo o que NÃO aparece em linha própria na página = total do grupo − soma das linhas exibidas.
+   Assim a tabela sempre fecha com o total, mesmo que existam rubricas cadastradas que não estão na lista da página. */
+REC.resto = (R, nomes) => {
+  const out = {};
+  for (const ano of Object.keys(R.totalBloco)) {
+    out[ano] = R.totalBloco[ano].slice();
+    for (const it of R.itens) if (nomes.includes(it.nome)) for (let m = 0; m < 12; m++) out[ano][m] -= it.series[ano][m];
+  }
+  return out;
+};
 REC.ser = (item, n, a, P) => item[n] ? item[n].series : { [P]:_z(), [a]:_z() };
 REC.vr = (x, y) => !x ? '0,00%' : nf((y/x - 1)*100, 2) + '%';      // (atual ÷ anterior − 1), como no modelo
 REC.mensalPrev = (cum, M) => ar12(m => m > M ? null : (cum[m-1]||0) - (m>1 ? (cum[m-2]||0) : 0));   // previsto acumulado → previsto do mês
@@ -40,7 +50,7 @@ REC.resumo = (v, a, P, M) => {
   const noMes = (n,y) => somaMes(REC.ser(item,n,a,P), y, M), ac = (n,y) => somaAcum(REC.ser(item,n,a,P), y, M);
   const bM = T.tot(a,false), bP = T.tot(P,true), bA = T.tot(a,true);
   const rows = nomes.map(n => ({ c:[esc(n), AC(noMes(n,a)), SH(noMes(n,a),bM), null, AC(ac(n,P)), SH(ac(n,P),bP), null, AC(ac(n,a)), SH(ac(n,a),bA)] }));
-  const om = y => somaMes(R.outras,y,M), oa = y => somaAcum(R.outras,y,M);
+  const RS = REC.resto(R, nomes), om = y => somaMes(RS,y,M), oa = y => somaAcum(RS,y,M);
   if (Math.abs(om(a)) + Math.abs(oa(a)) + Math.abs(oa(P)) > 0.005)
     rows.push({ c:['OUTRAS RECEITAS', AC(om(a)), SH(om(a),bM), null, AC(oa(P)), SH(oa(P),bP), null, AC(oa(a)), SH(oa(a),bA)] });
   const vazio = Array(6).fill(null), sp = { k:'sp', c:Array(9).fill(null) };
@@ -65,7 +75,7 @@ REC.variacao = (v, a, P, M) => {
   const mesNome = MESES[M-1].toUpperCase(), { R, item } = REC.calc(v), nomes = REC.nomes('resumo_mensal'), T = REC.totais(v, M);
   const ac = (n,y) => somaAcum(REC.ser(item,n,a,P), y, M);
   const rows = nomes.map(n => ({ c:[esc(n), AC(ac(n,P)), AC(ac(n,a)), REC.vr(ac(n,P), ac(n,a))] }));
-  const om = y => somaAcum(R.outras,y,M);
+  const RS = REC.resto(R, nomes), om = y => somaAcum(RS,y,M);
   if (Math.abs(om(a)) + Math.abs(om(P)) > 0.005)
     rows.push({ c:['OUTRAS RECEITAS', AC(om(P)), AC(om(a)), REC.vr(om(P), om(a))] });
   /* mesmas linhas de total do Resumo (sem a coluna '%', que no Resumo vem em 3 colunas) */
@@ -182,7 +192,7 @@ REC.rosca = (v, a, P, M, anos) => {
     const lista = (ano === P ? nomes : (L.fatias_ano_vigente || nomes));
     const itens = [];
     for (const n of lista) { const val = item[n] ? somaAcum(item[n].series, ano, 12) : 0; if (Math.abs(val) > 0.004) itens.push({ nome:n, v:val }); }
-    const out = somaAcum(R.outras, ano, 12);
+    const out = somaAcum(REC.resto(R, lista.filter(n => !/^OUTRAS RECEITAS$/i.test(n))), ano, 12);
     if (Math.abs(out) > 0.004 && !lista.some(n => /^OUTRAS RECEITAS$/i.test(n))) itens.push({ nome:'OUTRAS RECEITAS', v:out });
     PG('', `<div class="lt-big">RECEITAS TOTAIS${REC.suf(v)}</div><div class="lt-sub">${ano}</div>${donutXL(itens)}`, { cab:false });
   }
