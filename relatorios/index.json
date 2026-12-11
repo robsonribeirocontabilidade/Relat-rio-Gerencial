@@ -50,6 +50,11 @@
     "desc": "Nomes do balancete sem de/para."
   },
   {
+    "arq": "desp_auditoria_residuo.html",
+    "nome": "Despesas — Auditoria do Resíduo",
+    "desc": "Reconciliação de 'Outras Despesas': total, temas, sobreposições e registros sem tema."
+  },
+  {
     "arq": "rec.html",
     "nome": "Receitas — Consolidado",
     "desc": "Hub de receitas (placeholder)."
