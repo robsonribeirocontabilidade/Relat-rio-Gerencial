@@ -97,7 +97,7 @@ DSP.classifica = (v, ano, M) => {
       const hit = temasDoRegistro(r, p.ano, p.mes);
       if (!hit.length) {
         add(R.semTema, val, p.mes);
-        const mod = campoReg(r, 'modalidade');
+        const mod = campoReg(r, 'aplicacao');
         const k = `${mod}|${r.elemento}|${r.subelemento}|${r.fonte}`;
         if (!R.semTemaDet.has(k)) R.semTemaDet.set(k, Object.assign(z(), { mod, el:r.elemento, sub:r.subelemento, fonte:r.fonte,
           rot:r.descricao || r.nome_elemento || r.elemento_nome || r.natureza || '' }));
@@ -113,8 +113,8 @@ DSP.classifica = (v, ano, M) => {
         const k = hit.map(t => t.nome).sort().join(' + ');
         if (!R.combos.has(k)) R.combos.set(k, Object.assign(z(), { venc:venc.nome, hit }));
         add(R.combos.get(k), val, p.mes);
-        const kr = `${k}#${r.unidade}|${campoReg(r, 'modalidade')}|${r.elemento}|${r.subelemento}|${r.fonte}`;
-        if (!R.regs.has(kr)) R.regs.set(kr, Object.assign(z(), { un:r.unidade, mod:campoReg(r, 'modalidade'), el:r.elemento, sub:r.subelemento, fonte:r.fonte, venc:venc.nome, temas:hit.map(t => t.nome) }));
+        const kr = `${k}#${r.unidade}|${campoReg(r, 'aplicacao')}|${r.elemento}|${r.subelemento}|${r.fonte}`;
+        if (!R.regs.has(kr)) R.regs.set(kr, Object.assign(z(), { un:r.unidade, mod:campoReg(r, 'aplicacao'), el:r.elemento, sub:r.subelemento, fonte:r.fonte, venc:venc.nome, temas:hit.map(t => t.nome) }));
         add(R.regs.get(kr), val, p.mes);
       }
     }
