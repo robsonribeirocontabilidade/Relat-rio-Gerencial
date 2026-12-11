@@ -79,21 +79,18 @@ function okCond(reg, cond) {
 const aplicaFiltro = (reg, filtro) => !filtro || !filtro.length || filtro.every(c=>okCond(reg,c));
 
 /* ---------- Temas de despesa: cada registro pertence a UM ÚNICO tema ----------
-   ESTRUTURA DE UM TEMA (tudo opcional, compatível com o formato antigo):
-     filtro:    [cond...]                       regra principal (sempre vigente)
-     regras:    [{ filtro:[cond...], de:"AAAA-MM", ate:"AAAA-MM" }, ...]   regras ADICIONAIS: basta uma casar (OU)
-     exclusoes: [{ filtro:[cond...], de:"AAAA-MM", ate:"AAAA-MM" }, ...]   tiram do tema o que casar, no período
-     excluir:   ["OUTRO TEMA", ...]             tira do tema o que já é "incluído" por outro tema
-     prioridade: n                              desempate entre temas (menor vence)
-   Dentro de uma regra todas as condições (E) precisam casar. "de" e "ate" são inclusivos, em meses
-   (ou só o ano: "2026" = jan a dez); sem "de"/"ate" a regra vale o tempo todo. A condição pode usar
-   qualquer campo, inclusive "fonte" (ex.: fonte = 1), e é assim que se escolhe grupo por fonte e por ano.
-   Um registro entra no tema se alguma regra de inclusão vigente casar E nenhuma exclusão vigente casar.
+   UM TEMA É UMA LISTA DE REGRAS (t.regras). Cada regra:
+     { acao:"incluir"|"excluir", filtro:[cond...], de:"AAAA-MM", ate:"AAAA-MM" }   condições (todas) + período opcional
+     { acao:"excluir", tema:"NOME DE OUTRO TEMA" }                                  tira o que pertence a outro tema
+   O registro entra no tema se alguma regra INCLUIR vigente casar e nenhuma regra EXCETO vigente casar.
+   "de"/"ate" são inclusivos e em meses ("2026" = jan a dez); sem datas a regra vale sempre.
+   Grupo por fonte = condição "fonte"; por ano/mês = período da regra.
+   "EXCETO tema X" usa a definição completa de X (inclusive os períodos dele), então o código fica escrito
+   num só lugar. Formato antigo (filtro / regras sem acao / exclusoes / excluir) continua lido normalmente.
 
-   EXCLUSIVIDADE: se ainda assim dois temas casarem com o mesmo registro (sobreposição), ele fica só com o
-   vencedor e o valor nunca é somado duas vezes. Desempate:
-     1) "prioridade" do tema (menor número vence);  2) tema mais específico (mais condições numa regra);
-     3) "ordem" do tema;  4) posição na configuração.
+   EXCLUSIVIDADE: se mesmo assim dois temas casarem com o mesmo registro, ele fica só com o vencedor e o
+   valor nunca é somado duas vezes. Desempate: 1) "prioridade" (menor vence); 2) tema mais específico
+   (mais condições numa regra de inclusão); 3) "ordem"; 4) posição na configuração.
    As sobreposições aparecem no relatório "Auditoria de Sobreposições". */
 const _kp = (ano, mes) => (ano && mes) ? ano*100 + mes : null;
 function _vig(x) { const m = String(x||'').match(/^(\d{4})(?:-(\d{1,2}))?$/); return m ? { a:+m[1], m:m[2] ? +m[2] : null } : null; }
@@ -105,21 +102,25 @@ function regraVigente(g, k) {
   if (ate && k > ate.a*100 + (ate.m || 12)) return false;
   return true;
 }
+/* lista normalizada: [{ acao, filtro?, tema?, de?, ate? }] (lê o formato novo e o antigo) */
 function regrasDoTema(t) {
   const out = [];
-  if (t.filtro && t.filtro.length) out.push({ filtro:t.filtro });
-  for (const g of (t.regras || [])) if (g.filtro && g.filtro.length) out.push(g);
+  if (t.filtro && t.filtro.length) out.push({ acao:'incluir', filtro:t.filtro });
+  for (const g of (t.regras || [])) out.push(Object.assign({ acao:'incluir' }, g));
+  for (const g of (t.exclusoes || [])) out.push(Object.assign({}, g, { acao:'excluir' }));
+  for (const n of (t.excluir || [])) out.push({ acao:'excluir', tema:n });
   return out;
 }
-const temaEspecif = t => Math.max(0, ...regrasDoTema(t).map(g => g.filtro.length));
-const _incluiTema = (r, t, k) => regrasDoTema(t).some(g => regraVigente(g, k) && aplicaFiltro(r, g.filtro));
+const _inc = t => regrasDoTema(t).filter(g => g.acao !== 'excluir' && g.filtro && g.filtro.length);
+const temIncluir = t => _inc(t).length > 0;
+const temaEspecif = t => Math.max(0, ..._inc(t).map(g => g.filtro.length));
 
 let _tvCache = { cfg:null, temas:null, ord:[], mapa:new WeakMap() };
 function temasCriterio() {
   const ts = (CTX.cfg.despesa && CTX.cfg.despesa.temas) || [];
   if (_tvCache.cfg !== CTX.cfg || _tvCache.temas !== ts) {
     const ord = ts.map((t, i) => ({ t, i }))
-      .filter(({ t }) => !['valor_fixo','residual','total','reservado_zero'].includes(t.tipo) && regrasDoTema(t).length)
+      .filter(({ t }) => !['valor_fixo','residual','total','reservado_zero'].includes(t.tipo) && temIncluir(t))
       .sort((x, y) => (x.t.prioridade ?? 1e6) - (y.t.prioridade ?? 1e6) || temaEspecif(y.t) - temaEspecif(x.t)
                       || (x.t.ordem ?? 9999) - (y.t.ordem ?? 9999) || x.i - y.i)
       .map(o => o.t);
@@ -128,10 +129,19 @@ function temasCriterio() {
   return _tvCache.ord;
 }
 /* o tema casa com o registro, antes de resolver sobreposição (k = ano*100+mês do período do registro) */
-function temaBruto(r, t, k) {
-  if (!_incluiTema(r, t, k)) return false;
-  if ((t.exclusoes || []).some(g => g.filtro && g.filtro.length && regraVigente(g, k) && aplicaFiltro(r, g.filtro))) return false;
-  if (t.excluir && t.excluir.some(n => { const x = (CTX.cfg.despesa.temas || []).find(y => y.nome === n); return x && _incluiTema(r, x, k); })) return false;
+function temaBruto(r, t, k, visit) {
+  visit = visit || new Set();
+  if (visit.has(t.nome)) return false;              // proteção contra "EXCETO tema" circular
+  visit.add(t.nome);
+  const rs = regrasDoTema(t);
+  if (!rs.some(g => g.acao !== 'excluir' && g.filtro && g.filtro.length && regraVigente(g, k) && aplicaFiltro(r, g.filtro))) return false;
+  for (const g of rs) {
+    if (g.acao !== 'excluir' || !regraVigente(g, k)) continue;
+    if (g.tema != null) {
+      const x = (CTX.cfg.despesa.temas || []).find(y => y.nome === g.tema);
+      if (x && temaBruto(r, x, k, new Set(visit))) return false;
+    } else if (g.filtro && g.filtro.length && aplicaFiltro(r, g.filtro)) return false;
+  }
   return true;
 }
 /* todos os temas que casam com o registro, em ordem de prioridade (o 1º é o vencedor).
