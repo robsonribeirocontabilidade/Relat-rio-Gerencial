@@ -97,8 +97,9 @@ DSP.classifica = (v, ano, M) => {
       const hit = temasDoRegistro(r, p.ano, p.mes);
       if (!hit.length) {
         add(R.semTema, val, p.mes);
-        const k = `${r.elemento}|${r.subelemento}|${r.fonte}`;
-        if (!R.semTemaDet.has(k)) R.semTemaDet.set(k, Object.assign(z(), { el:r.elemento, sub:r.subelemento, fonte:r.fonte,
+        const mod = campoReg(r, 'modalidade');
+        const k = `${mod}|${r.elemento}|${r.subelemento}|${r.fonte}`;
+        if (!R.semTemaDet.has(k)) R.semTemaDet.set(k, Object.assign(z(), { mod, el:r.elemento, sub:r.subelemento, fonte:r.fonte,
           rot:r.descricao || r.nome_elemento || r.elemento_nome || r.natureza || '' }));
         add(R.semTemaDet.get(k), val, p.mes);
         continue;
@@ -112,8 +113,8 @@ DSP.classifica = (v, ano, M) => {
         const k = hit.map(t => t.nome).sort().join(' + ');
         if (!R.combos.has(k)) R.combos.set(k, Object.assign(z(), { venc:venc.nome, hit }));
         add(R.combos.get(k), val, p.mes);
-        const kr = `${k}#${r.unidade}|${r.elemento}|${r.subelemento}|${r.fonte}`;
-        if (!R.regs.has(kr)) R.regs.set(kr, Object.assign(z(), { un:r.unidade, el:r.elemento, sub:r.subelemento, fonte:r.fonte, venc:venc.nome, temas:hit.map(t => t.nome) }));
+        const kr = `${k}#${r.unidade}|${campoReg(r, 'modalidade')}|${r.elemento}|${r.subelemento}|${r.fonte}`;
+        if (!R.regs.has(kr)) R.regs.set(kr, Object.assign(z(), { un:r.unidade, mod:campoReg(r, 'modalidade'), el:r.elemento, sub:r.subelemento, fonte:r.fonte, venc:venc.nome, temas:hit.map(t => t.nome) }));
         add(R.regs.get(kr), val, p.mes);
       }
     }
@@ -380,7 +381,7 @@ DSP.auditoriaResiduo = (v, a, P, M) => {
     DSP.pg('AUDITORIA DO RESÍDUO — TEMAS', t2, r2);
 
     const det = [...c.semTemaDet.values()].sort((x, y) => Math.abs(y.acum) - Math.abs(x.acum));
-    const r4 = det.slice(0, TOP).map(o => ({ c:[`${o.el ?? ''}.${o.sub ?? ''}`, esc(String(o.rot || '')), o.fonte ?? '', n(o.n), RS(o.mes), RS(o.acum)] }));
+    const r4 = det.slice(0, TOP).map(o => ({ c:[`${o.mod ? o.mod + '.' : ''}${o.el ?? ''}.${o.sub ?? ''}`, esc(String(o.rot || '')), o.fonte ?? '', n(o.n), RS(o.mes), RS(o.acum)] }));
     if (det.length > TOP) r4.push({ k:'o', c:[`demais ${det.length - TOP} linhas`, '', '', '', '', RS(sum(det.slice(TOP), x => x.acum))] });
     r4.push({ k:'b', c:['TOTAL SEM TEMA', '', '', n(c.semTema.n), RS(c.semTema.mes), RS(c.semTema.acum)] });
     const t4 = RT([_cap(`REGISTROS SEM TEMA (OUTRAS DESPESAS) — ${suf}`, 6), ['ELEMENTO.SUB', 'DESCRIÇÃO', 'FONTE', 'REGISTROS', `${mes}/${ano}`, 'ACUMULADO']], r4, 't-dsp');
@@ -417,7 +418,7 @@ DSP.auditoriaSobreposicao = (v, a, P, M) => {
 
     if (!c.regs.size) continue;
     const det = [...c.regs.values()].sort((x, y) => Math.abs(y.acum) - Math.abs(x.acum));
-    const r2 = det.slice(0, TOP).map(o => ({ c:[esc(String(o.un || '')), `${o.el ?? ''}.${o.sub ?? ''}`, o.fonte ?? '', esc(o.temas.join(' + ')), esc(o.venc), n(o.n), RS(o.acum)] }));
+    const r2 = det.slice(0, TOP).map(o => ({ c:[esc(String(o.un || '')), `${o.mod ? o.mod + '.' : ''}${o.el ?? ''}.${o.sub ?? ''}`, o.fonte ?? '', esc(o.temas.join(' + ')), esc(o.venc), n(o.n), RS(o.acum)] }));
     if (det.length > TOP) r2.push({ k:'o', c:[`demais ${det.length - TOP} linhas`, '', '', '', '', '', RS(sum(det.slice(TOP), x => x.acum))] });
     const t2 = RT([_cap(`REGISTROS EM SOBREPOSIÇÃO — ${suf}`, 7), ['UNIDADE', 'ELEMENTO.SUB', 'FONTE', 'TEMAS EM DISPUTA', 'FICOU COM', 'REGISTROS', 'ACUMULADO']], r2, 't-dsp');
     DSP.pg('AUDITORIA DE SOBREPOSIÇÕES — REGISTROS', t2, r2);
