@@ -79,38 +79,72 @@ function okCond(reg, cond) {
 const aplicaFiltro = (reg, filtro) => !filtro || !filtro.length || filtro.every(c=>okCond(reg,c));
 
 /* ---------- Temas de despesa: cada registro pertence a UM ÚNICO tema ----------
-   Se os filtros de dois ou mais temas casam com o mesmo registro (sobreposição), ele é atribuído
-   só ao tema vencedor, e o valor nunca é somado duas vezes. Ordem de desempate:
-     1) campo "prioridade" do tema (menor número vence), se existir na configuração;
-     2) tema com mais condições no filtro (mais específico);
-     3) ordem do tema na configuração.
-   As sobreposições são listadas no relatório "Auditoria de Sobreposições" para corrigir os filtros. */
+   ESTRUTURA DE UM TEMA (tudo opcional, compatível com o formato antigo):
+     filtro:    [cond...]                       regra principal (sempre vigente)
+     regras:    [{ filtro:[cond...], de:"AAAA-MM", ate:"AAAA-MM" }, ...]   regras ADICIONAIS: basta uma casar (OU)
+     exclusoes: [{ filtro:[cond...], de:"AAAA-MM", ate:"AAAA-MM" }, ...]   tiram do tema o que casar, no período
+     excluir:   ["OUTRO TEMA", ...]             tira do tema o que já é "incluído" por outro tema
+     prioridade: n                              desempate entre temas (menor vence)
+   Dentro de uma regra todas as condições (E) precisam casar. "de" e "ate" são inclusivos, em meses
+   (ou só o ano: "2026" = jan a dez); sem "de"/"ate" a regra vale o tempo todo. A condição pode usar
+   qualquer campo, inclusive "fonte" (ex.: fonte = 1), e é assim que se escolhe grupo por fonte e por ano.
+   Um registro entra no tema se alguma regra de inclusão vigente casar E nenhuma exclusão vigente casar.
+
+   EXCLUSIVIDADE: se ainda assim dois temas casarem com o mesmo registro (sobreposição), ele fica só com o
+   vencedor e o valor nunca é somado duas vezes. Desempate:
+     1) "prioridade" do tema (menor número vence);  2) tema mais específico (mais condições numa regra);
+     3) "ordem" do tema;  4) posição na configuração.
+   As sobreposições aparecem no relatório "Auditoria de Sobreposições". */
+const _kp = (ano, mes) => (ano && mes) ? ano*100 + mes : null;
+function _vig(x) { const m = String(x||'').match(/^(\d{4})(?:-(\d{1,2}))?$/); return m ? { a:+m[1], m:m[2] ? +m[2] : null } : null; }
+function regraVigente(g, k) {
+  if (!g.de && !g.ate) return true;
+  if (k == null) return true;                       // registro sem período conhecido: não dá para avaliar
+  const de = _vig(g.de), ate = _vig(g.ate);
+  if (de  && k < de.a*100  + (de.m  || 1))  return false;
+  if (ate && k > ate.a*100 + (ate.m || 12)) return false;
+  return true;
+}
+function regrasDoTema(t) {
+  const out = [];
+  if (t.filtro && t.filtro.length) out.push({ filtro:t.filtro });
+  for (const g of (t.regras || [])) if (g.filtro && g.filtro.length) out.push(g);
+  return out;
+}
+const temaEspecif = t => Math.max(0, ...regrasDoTema(t).map(g => g.filtro.length));
+const _incluiTema = (r, t, k) => regrasDoTema(t).some(g => regraVigente(g, k) && aplicaFiltro(r, g.filtro));
+
 let _tvCache = { cfg:null, temas:null, ord:[], mapa:new WeakMap() };
 function temasCriterio() {
   const ts = (CTX.cfg.despesa && CTX.cfg.despesa.temas) || [];
   if (_tvCache.cfg !== CTX.cfg || _tvCache.temas !== ts) {
-    const ord = ts.map((t,i) => ({ t, i }))
-      .filter(({ t }) => !['valor_fixo','residual','total','reservado_zero'].includes(t.tipo) && t.filtro && t.filtro.length)
-      .sort((x,y) => (x.t.prioridade ?? 1e6) - (y.t.prioridade ?? 1e6) || y.t.filtro.length - x.t.filtro.length || x.i - y.i)
+    const ord = ts.map((t, i) => ({ t, i }))
+      .filter(({ t }) => !['valor_fixo','residual','total','reservado_zero'].includes(t.tipo) && regrasDoTema(t).length)
+      .sort((x, y) => (x.t.prioridade ?? 1e6) - (y.t.prioridade ?? 1e6) || temaEspecif(y.t) - temaEspecif(x.t)
+                      || (x.t.ordem ?? 9999) - (y.t.ordem ?? 9999) || x.i - y.i)
       .map(o => o.t);
     _tvCache = { cfg:CTX.cfg, temas:ts, ord, mapa:new WeakMap() };
   }
   return _tvCache.ord;
 }
-function temaBruto(r, t) {
-  return aplicaFiltro(r, t.filtro) && !(t.excluir && t.excluir.some(n => {
-    const x = (CTX.cfg.despesa.temas||[]).find(y => y.nome === n);
-    return x && aplicaFiltro(r, x.filtro);
-  }));
+/* o tema casa com o registro, antes de resolver sobreposição (k = ano*100+mês do período do registro) */
+function temaBruto(r, t, k) {
+  if (!_incluiTema(r, t, k)) return false;
+  if ((t.exclusoes || []).some(g => g.filtro && g.filtro.length && regraVigente(g, k) && aplicaFiltro(r, g.filtro))) return false;
+  if (t.excluir && t.excluir.some(n => { const x = (CTX.cfg.despesa.temas || []).find(y => y.nome === n); return x && _incluiTema(r, x, k); })) return false;
+  return true;
 }
-/* todos os temas cujo filtro casa com o registro, já em ordem de prioridade (o 1º é o vencedor) */
-function temasDoRegistro(r) {
-  const ord = temasCriterio();
-  let h = _tvCache.mapa.get(r);
-  if (!h) { h = ord.filter(t => temaBruto(r, t)); _tvCache.mapa.set(r, h); }
+/* todos os temas que casam com o registro, em ordem de prioridade (o 1º é o vencedor).
+   ano/mes: período do registro (se omitidos, usa r.ano / r.mes). */
+function temasDoRegistro(r, ano, mes) {
+  const ord = temasCriterio(), k = _kp(ano ?? r.ano, mes ?? r.mes);
+  const c = _tvCache.mapa.get(r);
+  if (c && c.k === k) return c.h;
+  const h = ord.filter(t => temaBruto(r, t, k));
+  _tvCache.mapa.set(r, { k, h });
   return h;
 }
-const casaTema = (r, t) => { const h = temasDoRegistro(r); return h.length > 0 && h[0] === t; };
+const casaTema = (r, t, ano, mes) => { const h = temasDoRegistro(r, ano, mes); return h.length > 0 && h[0] === t; };
 
 function fontesDaVisao(visao) {
   const fpv = (CTX.cfg.editavel && CTX.cfg.editavel.fontes_por_visao) || {};
@@ -147,7 +181,7 @@ function calcularDespesa(visao, metrica='liquidado') {
     for (const uf of universos) {
       for (const r of regs) {
         if (uf && r.fonte!=null && !uf.includes(r.fonte)) continue;
-        if (!casaTema(r, tema)) continue;
+        if (!casaTema(r, tema, r.ano, r.mes)) continue;
         out[r.ano][r.mes-1] += r._v;
       }
     }
@@ -322,7 +356,7 @@ function totaisTema(visao, tema, ano, M) {
     if (p.ano !== ano) continue;
     for (const r of p.dados) {
       if (fontes && r.fonte!=null && !fontes.includes(r.fonte)) continue;
-      if (!casaTema(r, tema)) continue;
+      if (!casaTema(r, tema, p.ano, p.mes)) continue;
       if (p.mes === M) mes += (r.liquidado||0);
       if (p.mes <= M) acum += (r.liquidado||0);
     }

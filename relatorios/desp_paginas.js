@@ -16,8 +16,8 @@ DSP.ap = r => {
   return DSP._mapa.get(norm(r.unidade)) || '(sem de/para)';
 };
 DSP.temas = () => (CTX.cfg.despesa.temas||[]).filter(t =>
-  !['valor_fixo','residual','total','reservado_zero'].includes(t.tipo) && t.filtro && t.filtro.length);
-DSP.casa = (r, t) => casaTema(r, t);   // exclusivo: cada registro pertence a um só tema (ver comum.js)
+  !['valor_fixo','residual','total','reservado_zero'].includes(t.tipo) && regrasDoTema(t).length);
+DSP.casa = (r, t, p) => casaTema(r, t, p && p.ano, p && p.mes);   // exclusivo: cada registro pertence a um só tema (ver comum.js)
 
 /* página padrão: título preto no topo (como o modelo) + conteúdo */
 DSP.pg = (titulo, html, rows) => PG('', `<div class="lt-h">${titulo}</div>${html}`, { cab:false, rows });
@@ -31,7 +31,7 @@ DSP.matriz = (v, ano, tema) => {
     if (p.ano !== ano) continue;
     for (const r of p.dados) {
       if (f && r.fonte!=null && !f.includes(r.fonte)) continue;
-      if (tema && !DSP.casa(r, tema)) continue;
+      if (tema && !DSP.casa(r, tema, p)) continue;
       const u = DSP.ap(r);
       (mapa[u] = mapa[u] || Array(12).fill(0))[p.mes-1] += (r.liquidado||0);
     }
@@ -94,7 +94,7 @@ DSP.classifica = (v, ano, M) => {
       add(R.total, val, p.mes);
       if (val < 0) add(R.neg, val, p.mes);
       if (r.fonte == null) add(R.fonteNula, val, p.mes);
-      const hit = temasDoRegistro(r);
+      const hit = temasDoRegistro(r, p.ano, p.mes);
       if (!hit.length) {
         add(R.semTema, val, p.mes);
         const k = `${r.elemento}|${r.subelemento}|${r.fonte}`;
@@ -201,7 +201,7 @@ DSP.temaUnidade = (v, tema, a, P, M) => {
 
     for (const r of p.dados) {
       if (f && r.fonte!=null && !f.includes(r.fonte)) continue;
-      if (!DSP.casa(r, tema)) continue;
+      if (!DSP.casa(r, tema, p)) continue;
       
       const val = r.liquidado || 0;
       if (Math.abs(val) <= 0.004) continue;
@@ -338,7 +338,7 @@ DSP.temDadosTemaVisao = (tema, v, P, a, M) => {
     if (p.ano === a && p.mes > M) continue;
     for (const r of p.dados) {
       if (f && r.fonte!=null && !f.includes(r.fonte)) continue;
-      if (!DSP.casa(r, tema)) continue;
+      if (!DSP.casa(r, tema, p)) continue;
       if (Math.abs(r.liquidado || 0) > 0.004) {
         tem = true;
         break;
@@ -398,8 +398,8 @@ DSP.auditoriaSobreposicao = (v, a, P, M) => {
   const motivo = hit => {
     const [x, y] = hit;
     if ((x.prioridade ?? 1e6) !== (y.prioridade ?? 1e6)) return 'prioridade';
-    if (x.filtro.length !== y.filtro.length) return 'mais específico';
-    return 'ordem na configuração';
+    if (temaEspecif(x) !== temaEspecif(y)) return 'mais específico';
+    return 'ordem do tema';
   };
   for (const ano of [P, a]) {
     const c = DSP.classifica(v, ano, M), suf = `${DSP.suf(v)} — ${ano}`;
