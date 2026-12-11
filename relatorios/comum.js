@@ -150,6 +150,10 @@ function calcularDespesa(visao, metrica='liquidado') {
 /* ============================================================
    Motor Receita
    ============================================================ */
+/* Rubrica redutora (sinal = -1): o valor entra SEMPRE negativo, qualquer que seja o sinal do balancete
+   (deduções já vêm negativas no balancete; multiplicar por -1 as tornaria positivas). */
+function valorComSinal(rub, v) { return rub.sinal === -1 ? -Math.abs(v) : v; }
+
 function calcularReceita(visao, campo='mes') {
   const cfg = CTX.cfg;
   const anos = [CTX.P, CTX.a];
@@ -177,7 +181,7 @@ function calcularReceita(visao, campo='mes') {
         const c = x.r.codigo;
         if (!((rub.prefixos||[]).some(p=>c.startsWith(p)) || (rub.codigos_exatos||[]).includes(c))) continue;
         if (rub.a_partir_de && x.ano < rub.a_partir_de) continue;
-        out[x.ano][x.m-1] += (rub.sinal||1)*x.v;
+        out[x.ano][x.m-1] += valorComSinal(rub, x.v);
       }
     }
     return out;
@@ -194,7 +198,7 @@ function calcularReceita(visao, campo='mes') {
     for (const x of regs) {
       if (!(rub.fontes||[]).includes(x.fonte)) continue;
       if (rub.a_partir_de && x.ano < rub.a_partir_de) continue;
-      s[x.ano][x.m-1] += (rub.sinal||1)*x.v;
+      s[x.ano][x.m-1] += valorComSinal(rub, x.v);
     }
     itens.push({ nome:rub.nome, tipo:'por_fonte', series:s });
   }
