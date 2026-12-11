@@ -6,7 +6,7 @@
    v11: Resumo e % Variação agora têm a mesma régua de coluna (via CSS em comum.js)
    e o Resumo inclui as linhas de totais para igualar a altura com o Variação.
    ============================================================================= */
-const BASE_BRUTA = true;   // % do resumo e "Total receitas" sobre a receita BRUTA (antes da dedução do FUNDEB), como no modelo. false = usa o total líquido.
+const BASE_BRUTA = true;   // % do resumo e "Total receitas" sobre a receita BRUTA (antes das deduções), como no modelo. false = usa o total líquido.
 const REC = {};
 /* Zoom único para Resumo e % Variação: depende só do nº de rubricas (mesma conta nos dois),
    estimando a altura do Resumo (a mais alta) para caber na página. Ajuste 700 (altura útil, px) se necessário. */
@@ -20,12 +20,12 @@ REC.ser = (item, n, a, P) => item[n] ? item[n].series : { [P]:_z(), [a]:_z() };
 REC.vr = (x, y) => !x ? '0,00%' : nf((y/x - 1)*100, 2) + '%';      // (atual ÷ anterior − 1), como no modelo
 REC.mensalPrev = (cum, M) => ar12(m => m > M ? null : (cum[m-1]||0) - (m>1 ? (cum[m-2]||0) : 0));   // previsto acumulado → previsto do mês
 
-/* totais: própria (fonte 1), outras fontes, dedução do FUNDEB e total das receitas */
+/* totais: própria (fonte 1), outras fontes, deduções (todas as rubricas redutoras) e total das receitas */
 REC.totais = (v, M) => {
   const Rf = calcularReceita('ft01','mes'), Ro = calcularReceita('outras','mes'), Rc = calcularReceita('consolidado','mes');
-  const ded = Rc.itens.find(i => /DEDUCAO.*FUNDEB/.test(norm(i.nome)));
+  const redutoras = Rc.itens.filter(i => i.sinal === -1);   // todas as rubricas marcadas como "Subtrair (−)"
   const g = (S, y, ac) => ac ? somaAcum(S, y, M) : somaMes(S, y, M);
-  const d = (y, ac) => ded ? g(ded.series, y, ac) : 0;
+  const d = (y, ac) => redutoras.reduce((t, i) => t + g(i.series, y, ac), 0);
   return {
     prop: (y,ac) => g(Rf.totalBloco, y, ac),
     outr: (y,ac) => g(Ro.totalBloco, y, ac),
@@ -48,7 +48,7 @@ REC.resumo = (v, a, P, M) => {
     { k:'hi', c:['', mesNome, 'ACUMULADO', ...vazio] },
     { k:'tl', c:[`Total rec. próprio ${y}`,  AC(T.prop(y,false)), AC(T.prop(y,true)), ...vazio] },
     { k:'tl', c:[`Total outras fontes ${y}`, AC(T.outr(y,false)), AC(T.outr(y,true)), ...vazio] },
-    { k:'tl', c:[`Dedução Fundeb ${y}`,       AC(T.ded(y,false)),  AC(T.ded(y,true)),  ...vazio] },
+    { k:'tl', c:[`Deduções ${y}`,       AC(T.ded(y,false)),  AC(T.ded(y,true)),  ...vazio] },
     { k:'tl', c:[`Total receitas ${y}`,       AC(T.tot(y,false)),  AC(T.tot(y,true)),  ...vazio] }
   ];
   const todas = [...rows, sp, ...bloco(P), sp, ...bloco(a)];
@@ -58,7 +58,7 @@ REC.resumo = (v, a, P, M) => {
 
 /* ---------- % VARIAÇÃO ----------
    [CORRIGIDO] Usa o MESMO preset do Resumo ('t-rec') e inclui, ao final, as
-   mesmas quatro linhas de totais (Total próprio / Total outras / Dedução Fundeb /
+   mesmas quatro linhas de totais (Total próprio / Total outras / Deduções /
    Total receitas) que existem no Resumo. Assim as duas tabelas ficam com a
    mesma largura de coluna e altura visual equivalente. */
 REC.variacao = (v, a, P, M) => {
@@ -73,7 +73,7 @@ REC.variacao = (v, a, P, M) => {
   rows.push(sp);
   rows.push({ k:'tl', c:[`Total rec. próprio ${P} × ${a}`,  AC(T.prop(P,true)), AC(T.prop(a,true)), REC.vr(T.prop(P,true), T.prop(a,true))] });
   rows.push({ k:'tl', c:[`Total outras fontes ${P} × ${a}`, AC(T.outr(P,true)), AC(T.outr(a,true)), REC.vr(T.outr(P,true), T.outr(a,true))] });
-  rows.push({ k:'tl', c:[`Dedução Fundeb ${P} × ${a}`,       AC(T.ded(P,true)),  AC(T.ded(a,true)),  REC.vr(T.ded(P,true),  T.ded(a,true))] });
+  rows.push({ k:'tl', c:[`Deduções ${P} × ${a}`,       AC(T.ded(P,true)),  AC(T.ded(a,true)),  REC.vr(T.ded(P,true),  T.ded(a,true))] });
   rows.push({ k:'tl', c:[`Total receitas ${P} × ${a}`,       AC(T.tot(P,true)),  AC(T.tot(a,true)),  REC.vr(T.tot(P,true),  T.tot(a,true))] });
   const tab = RT(['', `ACUMULADO ${P}`, `ACUMULADO ${a}`, '% VARIAÇÃO'], rows, 't-rec fill');
   PG('', REC.wrap(`RESUMO - % VARIAÇÃO - ATÉ ${mesNome}${REC.suf(v)}`, tab, nomes.length), { cab:false, rows, zfix:true });
