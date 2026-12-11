@@ -744,13 +744,7 @@ function telaFiltros() {
       <div class="w"><table><tr><th>Ordem</th><th>Nome do Tema</th><th>Tipo</th><th>Regras (Filtro)</th><th>Ações</th></tr>`;
     temas.forEach((t)=>{
       const idx = EST.cfg.despesa.temas.indexOf(t);
-      const dc = c => `${c.campo} ${c.op} ${Array.isArray(c.valor)?'['+c.valor.join(',')+']':c.valor}`;
-      const vg = g => (g.de||g.ate) ? ` <b>[${esc(g.de||'…')} → ${esc(g.ate||'…')}]</b>` : '';
-      const pt = [];
-      if ((t.filtro||[]).length) pt.push(esc(t.filtro.map(dc).join(' E ')));
-      (t.regras||[]).forEach(g => pt.push('<span class="ok">OU</span> ' + esc((g.filtro||[]).map(dc).join(' E ')) + vg(g)));
-      (t.exclusoes||[]).forEach(g => pt.push('<span class="er">EXCETO</span> ' + esc((g.filtro||[]).map(dc).join(' E ')) + vg(g)));
-      if ((t.excluir||[]).length) pt.push('<span class="er">EXCETO o que é de:</span> ' + esc(t.excluir.join(', ')));
+      const pt = MOTOR.regras(t).map(g => `<span class="${g.acao==='excluir'?'er':'ok'}">${g.acao==='excluir'?'✘':'✔'}</span> ${esc(descRegra(g))}`);
       if (t.prioridade != null) pt.push('prioridade ' + t.prioridade);
       const f = pt.length ? pt.join('<br>') : esc(t.tipo||'—');
       h += `<tr><td><input type="number" data-ord="${idx}" value="${t.ordem??''}" style="width:60px"></td><td>${esc(t.nome)}</td><td>${t.tipo||'criterio'}</td><td style="white-space:normal;font-size:11px;max-width:420px">${f}</td><td><button data-edt="${idx}">Editar</button><button data-dupt="${idx}">Duplicar</button><button data-delt="${idx}" class="er">Excluir</button></td></tr>`;
@@ -938,20 +932,72 @@ function modal(html) {
 }
 function fecharModal(){ $('modalHost').innerHTML = ''; }
 
-/* --- Editar Tema: regras de inclusão (com vigência), exclusões (com vigência), exclusão por tema e prioridade --- */
+/* ---- Motor de filtros de tema: MESMA lógica do comum.js (manter os dois em sincronia). Usado na lista e na pré-visualização. ---- */
+const MOTOR = (() => {
+  const NUM = ['elemento','subelemento','fonte','atividade','programa','funcao','subfuncao'];
+  function okCond(reg, cond) {
+    const v = reg[cond.campo], N = NUM.includes(cond.campo);
+    const val = N ? parseInt(cond.valor,10) : String(cond.valor||'').trim();
+    switch (cond.op) {
+      case '=':  return N ? parseInt(v,10)===val : norm(v)===norm(cond.valor);
+      case '<>': return N ? parseInt(v,10)!==val : norm(v)!==norm(cond.valor);
+      case 'em': return (cond.valor||[]).map(x=>N?parseInt(x,10):norm(x)).includes(N?parseInt(v,10):norm(v));
+      case 'começa com': return String(v||'').startsWith(String(cond.valor||''));
+      case '>': return Number(v)>Number(cond.valor);
+      case '<': return Number(v)<Number(cond.valor);
+      default: return false;
+    }
+  }
+  const aplica = (reg, f) => !f || !f.length || f.every(c => okCond(reg, c));
+  const vig = x => { const m = String(x||'').match(/^(\d{4})(?:-(\d{1,2}))?$/); return m ? { a:+m[1], m:m[2] ? +m[2] : null } : null; };
+  function vigente(g, k) {
+    if (!g.de && !g.ate) return true;
+    if (k == null) return true;
+    const de = vig(g.de), ate = vig(g.ate);
+    if (de  && k < de.a*100  + (de.m  || 1))  return false;
+    if (ate && k > ate.a*100 + (ate.m || 12)) return false;
+    return true;
+  }
+  function regras(t) {
+    const out = [];
+    if (t.filtro && t.filtro.length) out.push({ acao:'incluir', filtro:t.filtro });
+    for (const g of (t.regras||[])) out.push(Object.assign({ acao:'incluir' }, g));
+    for (const g of (t.exclusoes||[])) out.push(Object.assign({}, g, { acao:'excluir' }));
+    for (const n of (t.excluir||[])) out.push({ acao:'excluir', tema:n });
+    return out;
+  }
+  function bruto(r, t, k, temas, visit) {
+    visit = visit || new Set(); if (visit.has(t.nome)) return false; visit.add(t.nome);
+    const rs = regras(t);
+    if (!rs.some(g => g.acao!=='excluir' && g.filtro && g.filtro.length && vigente(g,k) && aplica(r,g.filtro))) return false;
+    for (const g of rs) {
+      if (g.acao !== 'excluir' || !vigente(g,k)) continue;
+      if (g.tema != null) { const x = temas.find(y => y.nome === g.tema); if (x && bruto(r, x, k, temas, new Set(visit))) return false; }
+      else if (g.filtro && g.filtro.length && aplica(r, g.filtro)) return false;
+    }
+    return true;
+  }
+  return { regras, bruto, vigente };
+})();
+function fmtMes(s) { const m = String(s||'').match(/^(\d{4})(?:-(\d{1,2}))?$/); return m ? (m[2] ? String(m[2]).padStart(2,'0')+'/'+m[1] : m[1]) : String(s||''); }
+function descCond(c) { return `${c.campo} ${c.op} ${Array.isArray(c.valor) ? '['+c.valor.join(', ')+']' : c.valor}`; }
+function descPeriodo(g) { return g.de && g.ate ? `de ${fmtMes(g.de)} a ${fmtMes(g.ate)}` : g.de ? `a partir de ${fmtMes(g.de)}` : g.ate ? `até ${fmtMes(g.ate)}` : 'sempre'; }
+function descRegra(g) {
+  const quando = ` (${descPeriodo(g)})`;
+  if (g.acao === 'excluir' && g.tema != null) return `EXCETO o que pertence ao tema “${g.tema}”${quando}`;
+  return `${g.acao === 'excluir' ? 'EXCETO' : 'INCLUI'} ${(g.filtro||[]).map(descCond).join(' E ')}${quando}`;
+}
+
+/* --- Editar Tema: lista de regras (INCLUI / EXCETO), cada uma com condições e período opcional --- */
 function editarTema(i) {
-  const t = i>=0 ? JSON.parse(JSON.stringify(EST.cfg.despesa.temas[i])) : { nome:'', tipo:'criterio', filtro:[], ordem: Math.max(0,...EST.cfg.despesa.temas.map(x=>x.ordem||0))+1 };
+  const t = i>=0 ? JSON.parse(JSON.stringify(EST.cfg.despesa.temas[i])) : { nome:'', tipo:'criterio', ordem: Math.max(0,...EST.cfg.despesa.temas.map(x=>x.ordem||0))+1 };
   const campos = ['unidade','subfuncao','atividade','programa','elemento','subelemento','fonte','funcao','acao'];
   const ops = ['=','<>','em','começa com','>','<'];
   const tipos = ['criterio','valor_fixo','residual','reservado_zero','total'];
-  const outros = EST.cfg.despesa.temas.filter((x,j)=> j!==i && !['valor_fixo','residual','total','reservado_zero'].includes(x.tipo)).map(x=>x.nome);
-
-  /* modelo de edição: regra principal (filtro) + regras adicionais, e exclusões */
-  const regras0 = [];
-  if ((t.filtro||[]).length) regras0.push({ filtro:t.filtro });
-  (t.regras||[]).forEach(g => regras0.push(g));
-  if (!regras0.length) regras0.push({ filtro:[] });
-  const excl0 = t.exclusoes || [];
+  const ESPECIAIS = ['valor_fixo','residual','total','reservado_zero'];
+  const outros = EST.cfg.despesa.temas.filter((x,j)=> j!==i && !ESPECIAIS.includes(x.tipo));
+  const regras0 = MOTOR.regras(t);
+  if (!regras0.length) regras0.push({ acao:'incluir', filtro:[] });
 
   const montarValorInput = (campo, valorAtual, op) => {
     const unicos = valoresUnicosDespesa(campo).map(String);
@@ -966,19 +1012,27 @@ function editarTema(i) {
       <select data-k="campo" class="sel-campo">${campos.map(x=>`<option ${x===c.campo?'selected':''}>${x}</option>`).join('')}</select>
       <select data-k="op" class="sel-op">${ops.map(x=>`<option ${x===c.op?'selected':''}>${x}</option>`).join('')}</select>
       <span class="wrap-valor">${montarValorInput(c.campo, c.valor, c.op)}</span>
-      <button data-rm class="er">x</button>
+      <button data-rm class="er" title="remover condição">x</button>
     </div>`;
-  const bloco = (g, kind) => `
-    <div class="card" data-bloco="${kind}" style="margin:6px 0;padding:10px">
-      <div class="row" style="margin:0 0 4px">
-        <b class="${kind==='x'?'er':'ok'}">${kind==='x' ? 'EXCLUI do tema o registro que atender a TODAS as condições' : 'INCLUI no tema o registro que atender a TODAS as condições'}</b>
-        <label>vale desde <input type="month" data-k="de" value="${esc(g.de||'')}"></label>
+  const cardRegra = g => {
+    const modo = g.acao === 'excluir' ? (g.tema != null ? 'tema' : 'x') : 'r';
+    const cor = modo === 'r' ? 'var(--ok)' : 'var(--er)';
+    return `<div class="card" data-regra style="margin:8px 0;padding:10px;border-left:5px solid ${cor}">
+      <div class="row" style="margin:0 0 6px">
+        <select data-k="modo" style="font-weight:600">
+          <option value="r" ${modo==='r'?'selected':''}>✔ INCLUI registros que atendam a…</option>
+          <option value="x" ${modo==='x'?'selected':''}>✘ EXCETO registros que atendam a…</option>
+          <option value="tema" ${modo==='tema'?'selected':''}>✘ EXCETO o que pertence ao tema…</option>
+        </select>
+        <label>de <input type="month" data-k="de" value="${esc(g.de||'')}"></label>
         <label>até <input type="month" data-k="ate" value="${esc(g.ate||'')}"></label>
-        <button data-rmbloco class="er">remover bloco</button>
+        <button data-dup title="copia a regra para ajustar o período/código (ex.: de 2025 para 2026)">duplicar</button>
+        <button data-rmregra class="er">remover</button>
       </div>
-      <div data-conds>${(g.filtro||[]).map(linhaCond).join('')}</div>
-      <button data-addcond>+ condição</button>
+      <div data-secao-conds style="${modo==='tema'?'display:none':''}"><div data-conds>${(g.filtro||[]).length ? g.filtro.map(linhaCond).join('') : linhaCond({ campo:'unidade', op:'=', valor:'' })}</div><button data-addcond>+ condição</button></div>
+      <div data-secao-tema style="${modo==='tema'?'':'display:none'}"><select data-k="tema" style="min-width:300px"><option value="">— selecione o tema —</option>${outros.map(x=>`<option ${x.nome===g.tema?'selected':''}>${esc(x.nome)}</option>`).join('')}</select></div>
     </div>`;
+  };
 
   const m = modal(`
     <h2>${i>=0?'Editar':'Novo'} Tema</h2>
@@ -986,43 +1040,39 @@ function editarTema(i) {
       <label>Nome <input id="mNome" value="${esc(t.nome)}" size="40"></label>
       <label>Ordem de exibição <input id="mOrdem" type="number" value="${t.ordem??''}" style="width:70px"></label>
       <label>Tipo <select id="mTipo">${tipos.map(x=>`<option ${x===t.tipo?'selected':''}>${x}</option>`).join('')}</select></label>
-      <label title="Em caso de sobreposição entre temas, o menor número vence. Vazio = desempata pelo mais específico.">Prioridade <input id="mPrio" type="number" value="${t.prioridade??''}" style="width:70px"></label>
+      <label>Valor mensal (se fixo) <input id="mValor" type="number" value="${t.valor_mensal||''}" style="width:130px"></label>
     </div>
-    <div class="row"><label>Valor mensal (se fixo) <input id="mValor" type="number" value="${t.valor_mensal||''}" style="width:130px"></label></div>
 
-    <h3>Regras de inclusão <span style="font-weight:400;color:var(--mu)">— basta UM bloco casar. Use "vale desde/até" para códigos que entram ou saem do tema numa data (ex.: desde 2026-03). Para limitar por fonte, use a condição <b>fonte</b>.</span></h3>
-    <div id="mRegras">${regras0.map(g=>bloco(g,'r')).join('')}</div>
-    <button id="mAddRegra">+ Regra de inclusão</button>
+    <h3>Regras do tema</h3>
+    <p class="s" style="margin:0 0 4px">O registro entra no tema se atender a <b>alguma regra INCLUI</b> e a <b>nenhuma regra EXCETO</b>. Dentro de cada regra, todas as condições precisam ser verdadeiras. Sem datas, a regra vale sempre. Para separar por fonte, use a condição <b>fonte</b>.</p>
+    <div id="mRegras">${regras0.map(cardRegra).join('')}</div>
+    <div class="row"><button id="mAddInclui">+ Regra INCLUI</button><button id="mAddExceto">+ Regra EXCETO</button></div>
 
-    <h3>Exclusões <span style="font-weight:400;color:var(--mu)">— tiram do tema o que casar (nos meses indicados, se houver período)</span></h3>
-    <div id="mExcl">${excl0.map(g=>bloco(g,'x')).join('')}</div>
-    <button id="mAddExcl">+ Exclusão</button>
+    <details style="margin:6px 0"><summary>Exemplos de como preencher</summary>
+      <div style="font-size:12px;line-height:1.5">
+        <b>Atividade Delegada</b> (atividade muda de ano):<br>
+        ✔ INCLUI elemento = (pessoal) E atividade = 2120 — de 01/2025 a 12/2025<br>
+        ✔ INCLUI elemento = (pessoal) E atividade = 2230 — a partir de 01/2026<br>
+        <b>Pessoal - Recurso Próprio</b> (tudo de pessoal, menos o que é Atividade Delegada):<br>
+        ✔ INCLUI elemento = (pessoal) E fonte = 1 — sempre<br>
+        ✘ EXCETO o que pertence ao tema “Atividade Delegada” — sempre<br>
+        <b>Telefone</b> (subelemento muda em jun/2026):<br>
+        ✔ INCLUI elemento = 39 E subelemento = 44 — até 05/2026<br>
+        ✔ INCLUI elemento = 39 E subelemento = 14 — a partir de 06/2026
+      </div>
+    </details>
 
-    <h3>Não incluir o que já pertence a outros temas</h3>
-    <div id="mExcT" class="row" style="gap:4px 14px">${outros.length ? outros.map(n=>`<label style="white-space:nowrap"><input type="checkbox" value="${esc(n)}" ${(t.excluir||[]).includes(n)?'checked':''}> ${esc(n)}</label>`).join('') : '<span style="color:var(--mu)">—</span>'}</div>
+    <h3>Resumo em português</h3>
+    <div id="mResumo" class="card" style="margin:4px 0;padding:8px 12px;font-size:13px"></div>
+
+    <div class="row"><button id="mPrever">Ver o que este tema captura (por mês, e conflitos com outros temas)</button>
+      <label title="Só é necessário se, mesmo assim, dois temas disputarem o mesmo registro. Menor número vence.">Prioridade (avançado) <input id="mPrio" type="number" value="${t.prioridade??''}" style="width:70px"></label></div>
+    <div id="mPrev"></div>
 
     <div class="row" style="margin-top:20px"><button class="p" id="mSalvar">Salvar Tema</button><button id="mCancelar">Cancelar</button></div>
   `);
 
   const addCond = box => { const d = document.createElement('div'); d.innerHTML = linhaCond({ campo:'unidade', op:'=', valor:'' }); box.appendChild(d.firstElementChild); };
-  const addBloco = (host, kind) => { const d = document.createElement('div'); d.innerHTML = bloco({ filtro:[] }, kind); const b = d.firstElementChild; host.appendChild(b); addCond(b.querySelector('[data-conds]')); };
-  m.addEventListener('click', e => {
-    const b = e.target.closest('button'); if (!b) return;
-    if (b.hasAttribute('data-rm')) b.closest('.cond').remove();
-    else if (b.hasAttribute('data-addcond')) addCond(b.closest('[data-bloco]').querySelector('[data-conds]'));
-    else if (b.hasAttribute('data-rmbloco')) b.closest('[data-bloco]').remove();
-  });
-  m.addEventListener('change', e => {
-    const el = e.target, row = el.closest('.cond'); if (!row) return;
-    if (!el.classList.contains('sel-campo') && !el.classList.contains('sel-op')) return;
-    const campo = row.querySelector('.sel-campo').value, op = row.querySelector('.sel-op').value;
-    const wrap = row.querySelector('.wrap-valor'), antigo = wrap.querySelector('select');
-    const atuais = antigo ? [...antigo.selectedOptions].map(o=>o.value).filter(Boolean) : [];
-    wrap.innerHTML = montarValorInput(campo, op === 'em' ? atuais : (el.classList.contains('sel-campo') ? '' : (atuais[0]||'')), op);
-  });
-  $('mAddRegra').onclick = () => addBloco($('mRegras'), 'r');
-  $('mAddExcl').onclick  = () => addBloco($('mExcl'), 'x');
-
   const lerConds = box => [...box.querySelectorAll('.cond')].map(d => {
     const campo = d.querySelector('.sel-campo').value, op = d.querySelector('.sel-op').value;
     const sel = d.querySelector('.wrap-valor select');
@@ -1030,24 +1080,97 @@ function editarTema(i) {
     if (op !== 'em') valor = valor[0] || '';
     return { campo, op, valor };
   }).filter(c => c.campo && (Array.isArray(c.valor) ? c.valor.length > 0 : c.valor !== ''));
-  const lerBlocos = kind => [...m.querySelectorAll(`[data-bloco="${kind}"]`)].map(b => {
-    const g = { filtro: lerConds(b) };
-    const de = b.querySelector('[data-k="de"]').value, ate = b.querySelector('[data-k="ate"]').value;
+  const lerCard = card => {
+    const modo = card.querySelector('[data-k="modo"]').value;
+    const g = modo === 'tema' ? { acao:'excluir', tema: card.querySelector('[data-k="tema"]').value }
+                              : { acao: modo === 'x' ? 'excluir' : 'incluir', filtro: lerConds(card.querySelector('[data-conds]')) };
+    const de = card.querySelector('[data-k="de"]').value, ate = card.querySelector('[data-k="ate"]').value;
     if (de) g.de = de; if (ate) g.ate = ate;
     return g;
-  }).filter(g => g.filtro.length);
+  };
+  const regraValida = g => g.acao === 'excluir' && g.tema !== undefined ? !!g.tema : (g.filtro||[]).length > 0;
+  const lerRegras = () => [...m.querySelectorAll('[data-regra]')].map(lerCard).filter(regraValida);
+
+  const resumo = () => {
+    const rs = lerRegras();
+    $('mResumo').innerHTML = rs.length
+      ? rs.map(g => `<div class="${g.acao==='excluir'?'er':'ok'}">${g.acao==='excluir'?'✘':'✔'} ${esc(descRegra(g))}</div>`).join('')
+      : '<i style="color:var(--mu)">Nenhuma regra preenchida ainda.</i>';
+  };
+  const fn = v => (v||0).toLocaleString('pt-BR', { minimumFractionDigits:2, maximumFractionDigits:2 });
+  const previa = () => {
+    const rs = lerRegras(), draft = { nome: $('mNome').value.trim() || '(este tema)', regras: rs }, lista = EST.cfg.despesa.temas;
+    if (!rs.some(g => g.acao !== 'excluir')) return $('mPrev').innerHTML = '<p class="er">Inclua ao menos uma regra INCLUI.</p>';
+    const outrosT = outros.filter(x => MOTOR.regras(x).some(g => g.acao !== 'excluir' && g.filtro && g.filtro.length));
+    const tab = {}, disp = new Map(); let nTot = 0;
+    for (const p of Object.values(EST.base.per)) {
+      if (p.tipo !== 'desp') continue;
+      const k = p.ano*100 + p.mes;
+      for (const r of (p.dados||[])) {
+        const val = r.liquidado || 0; if (Math.abs(val) < 0.005) continue;
+        if (!MOTOR.bruto(r, draft, k, lista)) continue;
+        const c = ((tab[p.ano] = tab[p.ano] || Array.from({length:12}, () => ({ v:0, n:0 }))))[p.mes-1]; c.v += val; c.n++; nTot++;
+        const hit = outrosT.filter(x => MOTOR.bruto(r, x, k, lista)).map(x => x.nome);
+        if (hit.length) { const key = hit.join(' + '), d = disp.get(key) || { v:0, n:0 }; d.v += val; d.n++; disp.set(key, d); }
+      }
+    }
+    const anos = Object.keys(tab).map(Number).sort();
+    if (!anos.length) return $('mPrev').innerHTML = '<p class="wn">Nenhum registro da base casa com estas regras.</p>';
+    const MES = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+    let h = '<div class="w"><table><tr><th>Mês</th>' + anos.map(a => `<th colspan="2" style="text-align:center">${a}</th>`).join('') + '</tr><tr><th></th>' + anos.map(() => '<th>Liquidado</th><th>Reg.</th>').join('') + '</tr>';
+    for (let mm = 0; mm < 12; mm++) h += `<tr><td>${MES[mm]}</td>` + anos.map(a => { const c = tab[a][mm]; return c.n ? `<td class="n">${fn(c.v)}</td><td class="n">${c.n}</td>` : '<td class="n" style="color:var(--mu)">–</td><td></td>'; }).join('') + '</tr>';
+    h += '<tr class="tot"><td>Total</td>' + anos.map(a => `<td class="n">${fn(tab[a].reduce((s,c)=>s+c.v,0))}</td><td class="n">${tab[a].reduce((s,c)=>s+c.n,0)}</td>`).join('') + '</tr></table></div>';
+    h += '<p class="s">Considera todas as fontes, exceto se as regras limitarem por <b>fonte</b>. Valores = liquidado.</p>';
+    if (disp.size) {
+      h += '<h3 class="er">⚠ Estes registros também casam com outros temas (vão disputar):</h3><div class="w"><table><tr><th>Outros temas</th><th>Registros</th><th>Liquidado</th></tr>' +
+        [...disp].sort((x,y)=>Math.abs(y[1].v)-Math.abs(x[1].v)).map(([k,d]) => `<tr><td style="white-space:normal">${esc(k)}</td><td class="n">${d.n}</td><td class="n">${fn(d.v)}</td></tr>`).join('') +
+        '</table></div><p class="s">Para resolver, adicione aqui uma regra <b>EXCETO</b> (por condição ou “o que pertence ao tema …”), ou ajuste o outro tema.</p>';
+    } else h += '<p class="ok">✔ Nenhuma disputa com outros temas.</p>';
+    $('mPrev').innerHTML = h;
+  };
+
+  m.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.hasAttribute('data-rm')) b.closest('.cond').remove();
+    else if (b.hasAttribute('data-addcond')) addCond(b.closest('[data-regra]').querySelector('[data-conds]'));
+    else if (b.hasAttribute('data-rmregra')) b.closest('[data-regra]').remove();
+    else if (b.hasAttribute('data-dup')) { const c = b.closest('[data-regra]'), d = document.createElement('div'); d.innerHTML = cardRegra(lerCard(c)); c.after(d.firstElementChild); }
+    else if (b.id === 'mAddInclui' || b.id === 'mAddExceto') {
+      const d = document.createElement('div'); d.innerHTML = cardRegra({ acao: b.id === 'mAddExceto' ? 'excluir' : 'incluir', filtro:[] });
+      $('mRegras').appendChild(d.firstElementChild);
+    } else if (b.id === 'mPrever') previa();
+    setTimeout(resumo, 0);
+  });
+  m.addEventListener('change', e => {
+    const el = e.target;
+    if (el.matches('[data-k="modo"]')) {
+      const card = el.closest('[data-regra]'), tema = el.value === 'tema';
+      card.querySelector('[data-secao-conds]').style.display = tema ? 'none' : '';
+      card.querySelector('[data-secao-tema]').style.display  = tema ? '' : 'none';
+      card.style.borderLeftColor = el.value === 'r' ? 'var(--ok)' : 'var(--er)';
+      if (!tema && !card.querySelector('.cond')) addCond(card.querySelector('[data-conds]'));
+    }
+    const row = el.closest('.cond');
+    if (row && (el.classList.contains('sel-campo') || el.classList.contains('sel-op'))) {
+      const campo = row.querySelector('.sel-campo').value, op = row.querySelector('.sel-op').value;
+      const wrap = row.querySelector('.wrap-valor'), antigo = wrap.querySelector('select');
+      const atuais = antigo ? [...antigo.selectedOptions].map(o=>o.value).filter(Boolean) : [];
+      wrap.innerHTML = montarValorInput(campo, op === 'em' ? atuais : (el.classList.contains('sel-campo') ? '' : (atuais[0]||'')), op);
+    }
+    setTimeout(resumo, 0);
+  });
+  m.addEventListener('input', () => setTimeout(resumo, 0));
+  resumo();
 
   $('mSalvar').onclick = async () => {
     const nome = $('mNome').value.trim(); if (!nome) return alert('Nome é obrigatório.');
-    const rs = lerBlocos('r'), ex = lerBlocos('x');
-    for (const g of [...rs, ...ex]) if (g.de && g.ate && g.de > g.ate) return alert(`Período inválido: "desde ${g.de}" é posterior a "até ${g.ate}".`);
-    /* preserva campos que a tela não edita (só_em, linha, etc.) e regrava apenas os que ela controla */
-    const novo = Object.assign({}, t, { nome, tipo:$('mTipo').value, ordem:+$('mOrdem').value||t.ordem });
-    delete novo.filtro; delete novo.regras; delete novo.exclusoes; delete novo.excluir; delete novo.prioridade; delete novo.valor_mensal;
-    if (rs.length && !rs[0].de && !rs[0].ate) { novo.filtro = rs[0].filtro; if (rs.length > 1) novo.regras = rs.slice(1); }
-    else { novo.filtro = []; if (rs.length) novo.regras = rs; }
-    if (ex.length) novo.exclusoes = ex;
-    const exT = [...m.querySelectorAll('#mExcT input:checked')].map(c => c.value); if (exT.length) novo.excluir = exT;
+    const rs = lerRegras(), tipo = $('mTipo').value;
+    if (tipo === 'criterio' && !rs.some(g => g.acao !== 'excluir')) return alert('Inclua ao menos uma regra INCLUI com condições.');
+    for (const g of rs) if (g.de && g.ate && g.de > g.ate) return alert(`Período inválido: "de ${fmtMes(g.de)}" é posterior a "até ${fmtMes(g.ate)}".`);
+    /* preserva campos que a tela não edita (só_em, linha, etc.); grava as regras no formato único */
+    const novo = Object.assign({}, t, { nome, tipo, ordem:+$('mOrdem').value||t.ordem });
+    delete novo.filtro; delete novo.exclusoes; delete novo.excluir; delete novo.regras; delete novo.prioridade; delete novo.valor_mensal;
+    if (rs.length) novo.regras = rs;
     if ($('mPrio').value !== '') novo.prioridade = +$('mPrio').value;
     if ($('mValor').value) novo.valor_mensal = +$('mValor').value;
     if (i>=0) EST.cfg.despesa.temas[i] = novo; else EST.cfg.despesa.temas.push(novo);
