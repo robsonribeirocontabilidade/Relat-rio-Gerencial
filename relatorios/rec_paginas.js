@@ -99,14 +99,17 @@ REC.mensal = (v, a, P, M) => {
   const { item } = REC.calc(v), nomes = REC.nomes('mensal');
   const Rf = calcularReceita('ft01','mes'), Ro = calcularReceita('outras','mes'), Rc = calcularReceita('consolidado','mes'), suf = REC.suf(v);
   /* Base da variação: ft01 → própria; outras → outras fontes; consolidado → TOTAL consolidado (própria + outras + deduções). */
-  const BV = v === 'outras' ? Ro : v === 'ft01' ? Rf : Rc;
+  /* No consolidado o total é, literalmente, a linha "TOTAL RECEITA PRÓPRIA" + a linha "TOTAL RECEITA OUTRAS FONTES" (mês a mês). */
+  const RCs = { totalBloco: {} };
+  for (const y of Object.keys(Rf.totalBloco)) RCs.totalBloco[y] = Rf.totalBloco[y].map((x, i) => (x||0) + ((Ro.totalBloco[y]||[])[i]||0));
+  const BV = v === 'outras' ? Ro : v === 'ft01' ? Rf : RCs;
   const tot = (S, ano) => [...S.totalBloco[ano].map(x => F(x)), F(sum(S.totalBloco[ano]))];
   let html = '', todas = [];
   for (const ano of [P, a]) {
     const rows = nomes.map(n => { const s = REC.ser(item,n,a,P)[ano]; return { c:[esc(n), ...s.map(x => F(x)), F(sum(s))] }; });
     if (v !== 'ft01')    rows.push({ k:'b', c:['TOTAL RECEITA OUTRAS FONTES', ...tot(Ro, ano)] });
     if (v !== 'outras')  rows.push({ k:'b', c:['TOTAL RECEITA PRÓPRIA', ...tot(Rf, ano)] });
-    if (v === 'consolidado') rows.push({ k:'b', c:['TOTAL RECEITAS', ...tot(Rc, ano)] });
+    if (v === 'consolidado') rows.push({ k:'b', c:['TOTAL RECEITAS', ...tot(RCs, ano)] });
     if (ano === a) {
       rows.push({ k:'sp', c:Array(14).fill(null) });
       rows.push({ k:'vm', c:['Variação mensal', ...ar12(m => m<=M ? PC(BV.totalBloco[P][m-1], BV.totalBloco[a][m-1]) : ''), ''] });
