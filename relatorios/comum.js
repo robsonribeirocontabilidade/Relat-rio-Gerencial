@@ -62,9 +62,19 @@ function ultimoMes(tipo, ano) { const m = periodosTodos(tipo).filter(p=>p.ano===
 function mesesAusentes(tipo, ano, M) { return ar12(m=>m).filter(m=>m<=M && !regsDe(tipo,ano,m)).map(pm); }
 
 /* ---------- filtros ---------- */
+/* categoria econômica (3=corrente, 4=capital), grupo e modalidade de aplicação (ex.: 50, 90) vêm da natureza "C.G.MM.EE"; usa o campo gravado ou deriva da natureza (bases antigas não precisam reimportar) */
+const campoReg = (reg, campo) => {
+  const v = reg[campo];
+  if (v != null && v !== '') return v;
+  const n = String(reg.natureza || '');
+  if (campo === 'categoria') return n[0] || '';
+  if (campo === 'grupo') return n[2] || '';
+  if (campo === 'modalidade') return n.slice(4, 6);
+  return v;
+};
 function okCond(reg, cond) {
-  const v = reg[cond.campo];
-  const N = ['elemento','subelemento','fonte','atividade','programa','funcao','subfuncao'].includes(cond.campo);
+  const v = campoReg(reg, cond.campo);
+  const N = ['categoria','grupo','modalidade','elemento','subelemento','fonte','atividade','programa','funcao','subfuncao'].includes(cond.campo);
   const val = N ? parseInt(cond.valor,10) : String(cond.valor||'').trim();
   switch (cond.op) {
     case '=':  return N ? parseInt(v,10)===val : norm(v)===norm(cond.valor);
