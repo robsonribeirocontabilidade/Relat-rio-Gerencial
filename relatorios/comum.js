@@ -70,6 +70,7 @@ const campoReg = (reg, campo) => {
   if (campo === 'categoria') return n[0] || '';
   if (campo === 'grupo') return n[2] || '';
   if (campo === 'modalidade') return n.slice(4, 6);
+  if (campo === 'aplicacao') return n.slice(0, 6);
   return v;
 };
 function okCond(reg, cond) {
