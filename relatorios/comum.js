@@ -190,7 +190,7 @@ function calcularReceita(visao, campo='mes') {
   const itens = [];
   for (const rub of (cfg.receita.rubricas||[])) {
     if (rub.tipo==='residual_receita' || rub.tipo==='por_fonte') continue;
-    itens.push({ nome:rub.nome, tipo:'criterio', series: serieDaRubrica(rub) });
+    itens.push({ nome:rub.nome, tipo:'criterio', sinal: rub.sinal===-1 ? -1 : 1, series: serieDaRubrica(rub) });
   }
   for (const rub of (cfg.receita.rubricas||[])) {
     if (rub.tipo !== 'por_fonte') continue;
@@ -200,7 +200,7 @@ function calcularReceita(visao, campo='mes') {
       if (rub.a_partir_de && x.ano < rub.a_partir_de) continue;
       s[x.ano][x.m-1] += valorComSinal(rub, x.v);
     }
-    itens.push({ nome:rub.nome, tipo:'por_fonte', series:s });
+    itens.push({ nome:rub.nome, tipo:'por_fonte', sinal: rub.sinal===-1 ? -1 : 1, series:s });
   }
   const somaItens = {}; for (const a of anos) somaItens[a] = Array(12).fill(0);
   for (const it of itens) for (const a of anos) for (let m=0;m<12;m++) somaItens[a][m] += it.series[a][m];
