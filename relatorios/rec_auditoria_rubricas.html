@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><title>Receitas — Auditoria de Rubricas</title></head>
+<body>
+<script src="comum.js?v=11"></script>
+<script>
+/* =============================================================================
+   rec_auditoria_rubricas.html — AUDITORIA DAS RECEITAS
+   Equivalente a desp_auditoria_unidades.html, mas para receitas.
+   Em despesa o problema é "nome da unidade sem de/para". Em receita o problema é
+   "registro do balancete que não casa com nenhuma rubrica" (cai em OUTRAS RECEITAS)
+   ou casa com mais de uma. Este relatório replica a regra de casamento de
+   calcularReceita() (comum.js) e mostra o que sobra, o porquê e a sugestão.
+   ============================================================================= */
+iniciarRelatorio({
+  titulo: 'Receitas - Auditoria de Rubricas (sem enquadramento)',
+  tema: 'rec',
+  opcoes: [
+    { id:'oRecon',    rotulo:'Conferência (fecha com o total?)', padrao:true },
+    { id:'oResumo',   rotulo:'Resumo sem rubrica',               padrao:true },
+    { id:'oDetalhe',  rotulo:'Detalhe registro a registro',      padrao:true },
+    { id:'oSugestao', rotulo:'Sugestões de enquadramento',       padrao:true },
+    { id:'oConflito', rotulo:'Conflitos (casa com 2+ rubricas)', padrao:true },
+    { id:'oFonte',    rotulo:'Fontes fora das listas',           padrao:true },
+    { id:'oSemMov',   rotulo:'Rubricas sem movimento',           padrao:true }
+  ],
+  gerar({ a, P, M, opt }) {
+    const cfg  = CTX.cfg;
+    const mesNome = MESES[M-1].toUpperCase();
+    const hP = `${P} (ANO)`, hA = `ATÉ ${MC[M-1].toUpperCase()}/${a}`;
+    const rubs = (cfg.receita.rubricas || []).filter(r => r.tipo !== 'residual_receita');
+    const prioridade = rubs.map((r,k) => ({ r, k }))
+      .sort((p,q) => ((p.r.ordem||9999) - (q.r.ordem||9999)) || (p.k - q.k)).map(p => p.r);
+
+    /* ---- mesma regra de casamento do motor (calcularReceita) ---- */
+    const temCodigo = rub => (rub.prefixos && rub.prefixos.length) || (rub.codigos_exatos && rub.codigos_exatos.length);
+    const casaCodigo = (rub, c) => (rub.codigos_exatos||[]).includes(c) || (rub.prefixos||[]).some(p => c.startsWith(p));
+    const casa = (rub, r) => {
+      const temFontes = Array.isArray(rub.fontes) && rub.fontes.length > 0;
+      if (temFontes) { const f = r.fonte == null ? null : parseInt(r.fonte, 10); if (!rub.fontes.map(Number).includes(f)) return false; }
+      else if (rub.tipo === 'por_fonte') return false;
+      if (temCodigo(rub)) return casaCodigo(rub, String(r.codigo || ''));
+      return temFontes;
+    };
+
+    /* ---- varre a base (P e a, todas as fontes = visão consolidado) ---- */
+    const z = () => ({ [P]:0, [a]:0 });
+    const bruto = z(), casBruto = z(), casSinal = z(), resid = z();
+    const uso = new Map(rubs.map(r => [r.nome, { n:0, [P]:0, [a]:0 }]));
+    const semRub = {}, conflitos = {}, foraFonte = {}, detalhe = [];
+    let nReg = 0, nSem = 0, nConf = 0, nFora = 0;
+    const fe = [...(fontesDaVisao('ft01') || []), ...(fontesDaVisao('outras') || [])].map(Number);
+    const fonteTxt = r => r.fonte == null ? '—' : r.fonte;
+
+    for (const p of periodos('rec')) {
+      if (![P,a].includes(p.ano)) continue;
+      for (const r of p.dados) {
+        const v = r.mes || 0;
+        if (Math.abs(v) < 0.005) continue;                 // registro zerado não afeta nada
+        nReg++; bruto[p.ano] += v;
+        const alvo = prioridade.filter(rub => (!rub.a_partir_de || p.ano >= rub.a_partir_de) && casa(rub, r));
+        const k = `${r.codigo}|${r.fonte == null ? '' : r.fonte}`;
+        if (alvo.length) {
+          const vs = valorComSinal(alvo[0], v);
+          casBruto[p.ano] += v; casSinal[p.ano] += vs;
+          const u = uso.get(alvo[0].nome); u.n++; u[p.ano] += vs;
+          if (alvo.length > 1) {
+            nConf++;
+            const g = conflitos[k] || (conflitos[k] = { codigo:r.codigo, fonte:r.fonte, ficou:alvo[0].nome, tambem:alvo.slice(1).map(x => x.nome), total:z() });
+            g.total[p.ano] += vs;
+          }
+        } else {
+          nSem++; resid[p.ano] += v;
+          const g = semRub[k] || (semRub[k] = { codigo:r.codigo, descricao:r.descricao, fonte:r.fonte, total:z(), anoMax:p.ano });
+          g.total[p.ano] += v; g.anoMax = Math.max(g.anoMax, p.ano);
+          if (!g.descricao && r.descricao) g.descricao = r.descricao;
+          detalhe.push({ ano:p.ano, mes:p.mes, codigo:r.codigo, descricao:r.descricao, fonte:r.fonte, v });
+        }
+        const f = r.fonte == null ? null : parseInt(r.fonte, 10);
+        if (f == null || !fe.includes(f)) {
+          nFora++;
+          const kf = f == null ? '(vazia)' : String(f);
+          const g = foraFonte[kf] || (foraFonte[kf] = { fonte:kf, n:0, total:z(), cods:new Set() });
+          g.n++; g.total[p.ano] += v; if (g.cods.size < 3) g.cods.add(r.codigo);
+        }
+      }
+    }
+    const tot2 = o => o[P] + o[a];
+    const porValor = (x,y) => Math.abs(tot2(y.total)) - Math.abs(tot2(x.total));
+    const gruposSem = Object.values(semRub).sort(porValor);
+    const grupoTot = z(); for (const g of gruposSem) { grupoTot[P] += g.total[P]; grupoTot[a] += g.total[a]; }
+    const totalGeral = tot2(bruto);
+
+    /* ---- diagnóstico: por que um código ficou sem rubrica e o que fazer ---- */
+    const diag = g => {
+      const c = String(g.codigo || ''), f = g.fonte == null ? null : parseInt(g.fonte, 10);
+      for (const rub of rubs) {
+        if (!temCodigo(rub) || !casaCodigo(rub, c)) continue;
+        const temFontes = Array.isArray(rub.fontes) && rub.fontes.length > 0;
+        if (temFontes && !rub.fontes.map(Number).includes(f))
+          return { nome:rub.nome, conf:100, motivo:`Código bate, mas a fonte ${f == null ? 'vazia' : f} não está nas fontes da rubrica (${rub.fontes.join(', ')}). Incluir a fonte na rubrica.` };
+        if (rub.a_partir_de && g.anoMax < rub.a_partir_de)
+          return { nome:rub.nome, conf:100, motivo:`Rubrica só vale a partir de ${rub.a_partir_de}; o registro é de ${g.anoMax}. Ajustar "a partir de".` };
+      }
+      let melhor = null, mL = 0, mCod = '';
+      for (const rub of rubs) for (const cod of [...(rub.prefixos||[]), ...(rub.codigos_exatos||[])]) {
+        let i = 0; const s = String(cod);
+        while (i < c.length && i < s.length && c[i] === s[i]) i++;
+        if (i > mL) { mL = i; melhor = rub; mCod = s; }
+      }
+      if (!melhor || mL < 2) return { nome:null, conf:0, motivo:'Nenhum código cadastrado se parece. Criar rubrica ou manter em OUTRAS RECEITAS.' };
+      return { nome:melhor.nome, conf:Math.round(mL / Math.max(1, c.length) * 100), motivo:`Código mais próximo: "${mCod}" (${mL} dígitos iguais). Se for da mesma família, adicionar o prefixo "${c.slice(0, Math.max(mL, 1))}" à rubrica.` };
+    };
+
+    const vazio = txt => `<p class="s" style="margin:6mm 0;color:#2e7d32"><b>✔ ${txt}</b></p>`;
+    const nota  = txt => `<p class="s" style="margin:0 0 3mm">${txt}</p>`;
+    const TB = (h, rows) => `<table class="rt aud"><tr>${h.map(x => `<th>${x}</th>`).join('')}</tr>` +
+      rows.map(r => `<tr class="${r.k||''}">${r.c.map(x => `<td>${x}</td>`).join('')}</tr>`).join('') + '</table>';
+    const rotP = `registros de ${P} (ano todo) e de ${a} (jan a ${MC[M-1].toLowerCase()})`;
+
+    /* ---- 1. conferência ---- */
+    if (opt('oRecon')) {
+      let motor = z();
+      try { const R = calcularReceita('consolidado','mes'); for (const y of [P,a]) motor[y] = sum(R.totalBloco[y]); } catch(e) { motor = null; }
+      const rows = [
+        { c:['Registros com valor no período (nº)', String(nReg), ''] },
+        { c:['Total bruto da base (soma dos registros)', F(bruto[P]), F(bruto[a])] },
+        { c:['Casado em rubricas — valor original', F(casBruto[P]), F(casBruto[a])] },
+        { c:['Efeito do sinal das rubricas redutoras', F(casSinal[P]-casBruto[P]), F(casSinal[a]-casBruto[a])] },
+        { c:['Casado em rubricas — após sinal', F(casSinal[P]), F(casSinal[a])] },
+        { k:'b', c:['Sem rubrica (cai em OUTRAS RECEITAS)', F(resid[P]), F(resid[a])] },
+        { c:['  % do total bruto', SH(resid[P], bruto[P]), SH(resid[a], bruto[a])] },
+        { k:'b', c:['Total apurado na auditoria (rubricas + residual)', F(casSinal[P]+resid[P]), F(casSinal[a]+resid[a])] }
+      ];
+      if (motor) {
+        rows.push({ c:['Total do motor de receitas (consolidado)', F(motor[P]), F(motor[a])] });
+        rows.push({ k:'b', c:['Diferença (deve ser zero)', F(casSinal[P]+resid[P]-motor[P]), F(casSinal[a]+resid[a]-motor[a])] });
+      }
+      const alertas = [
+        nSem  ? `<b>${nSem}</b> registro(s) sem rubrica` : null,
+        nConf ? `<b>${nConf}</b> registro(s) casando com mais de uma rubrica` : null,
+        nFora ? `<b>${nFora}</b> registro(s) com fonte fora das listas de Recurso Próprio/Outras Fontes` : null
+      ].filter(Boolean);
+      PG('AUDITORIA - RECEITAS - CONFERÊNCIA',
+        nota(`Reconstrução do cálculo das receitas a partir dos ${rotP}, usando a mesma regra de casamento de rubricas do motor.`) +
+        RT(['', hP, hA], rows, 'aud') +
+        (alertas.length ? `<p class="s" style="margin-top:3mm;color:#b3261e">Atenção: ${alertas.join(' · ')}.</p>` : vazio('Todos os registros foram enquadrados em uma única rubrica e em um grupo de fonte.')),
+        { sempre:true });
+    }
+
+    /* ---- 2. resumo sem rubrica ---- */
+    if (opt('oResumo')) {
+      if (!gruposSem.length) {
+        PG('AUDITORIA - RECEITAS SEM RUBRICA - RESUMO', vazio(`Nenhum registro sem rubrica nos ${rotP}.`), { sempre:true });
+      } else {
+        const rows = gruposSem.map(g => ({ c:[ esc(g.codigo||''), esc(g.descricao||'(sem descrição)'), fonteTxt(g), F(g.total[P]), F(g.total[a]), F(tot2(g.total)), SH(tot2(g.total), totalGeral) ] }));
+        rows.push({ k:'b', c:['TOTAL SEM RUBRICA', '', '', F(grupoTot[P]), F(grupoTot[a]), F(tot2(grupoTot)), SH(tot2(grupoTot), totalGeral)] });
+        PG('AUDITORIA - RECEITAS SEM RUBRICA - RESUMO',
+          nota('Registros que não casam com nenhuma rubrica em <b>Configurações → Receita → Rubricas</b>; aparecem como <b>OUTRAS RECEITAS</b> nos relatórios. Ordenados pelo maior valor (em módulo).') +
+          RT(['CÓDIGO','DESCRIÇÃO','FONTE', hP, hA, 'TOTAL', '% DA RECEITA'], rows, 'aud') +
+          `<p class="s" style="margin-top:3mm">Total geral de receitas no período: <b>${FR(totalGeral)}</b> · Sem rubrica: <b>${FR(tot2(grupoTot))}</b> (${SH(tot2(grupoTot), totalGeral)})</p>`,
+          { sempre:true });
+      }
+    }
+
+    /* ---- 3. detalhe registro a registro (paginado) ---- */
+    if (opt('oDetalhe') && detalhe.length) {
+      detalhe.sort((x,y) => (x.ano-y.ano) || (x.mes-y.mes) || String(x.codigo).localeCompare(String(y.codigo)));
+      const rows = detalhe.map(r => ({ c:[ r.ano, pm(r.mes), esc(r.codigo||''), esc(r.descricao||''), fonteTxt(r), F(r.v) ] }));
+      const POR = 34, n = Math.ceil(rows.length / POR);
+      for (let i = 0; i < n; i++) {
+        const fatia = rows.slice(i*POR, (i+1)*POR);
+        if (i === n-1) fatia.push({ k:'b', c:['','TOTAL','','','', F(tot2(grupoTot))] });
+        PG(`AUDITORIA - RECEITAS - DETALHE REGISTRO A REGISTRO${n>1 ? ` (${i+1}/${n})` : ''}`,
+          RT(['ANO','MÊS','CÓDIGO','DESCRIÇÃO','FONTE','ARRECADADO'], fatia, 'aud'), { sempre:true });
+      }
+    }
+
+    /* ---- 4. sugestões ---- */
+    if (opt('oSugestao') && gruposSem.length) {
+      const rows = gruposSem.map(g => {
+        const d = diag(g);
+        return { c:[ esc(g.codigo||''), esc(g.descricao||''), fonteTxt(g), F(tot2(g.total)), d.nome ? esc(d.nome) : '—', esc(d.motivo), d.conf + '%' ] };
+      });
+      PG('AUDITORIA - RECEITAS - SUGESTÕES DE ENQUADRAMENTO',
+        nota('Diagnóstico por código/fonte: primeiro verifica se o código já existe numa rubrica (e o que a impede de casar: fonte ou ano); se não, procura o prefixo cadastrado mais parecido. Confiança 100% = causa identificada; abaixo disso, é só similaridade. Confira antes de cadastrar.') +
+        RT(['CÓDIGO','DESCRIÇÃO','FONTE','TOTAL','RUBRICA SUGERIDA','MOTIVO / AÇÃO','CONFIANÇA'], rows, 'aud'),
+        { sempre:true });
+    }
+
+    /* ---- 5. conflitos ---- */
+    if (opt('oConflito')) {
+      const arr = Object.values(conflitos).sort(porValor);
+      if (!arr.length) {
+        PG('AUDITORIA - RECEITAS - CONFLITOS DE RUBRICA', vazio('Nenhum registro casa com mais de uma rubrica.'), { sempre:true });
+      } else {
+        PG('AUDITORIA - RECEITAS - CONFLITOS DE RUBRICA',
+          nota('O motor lança o registro só na <b>primeira</b> rubrica (pela coluna "ordem"). Se a escolhida não for a desejada, ajuste a ordem ou restrinja prefixos/fontes.') +
+          RT(['CÓDIGO','FONTE','TOTAL','FICOU EM','TAMBÉM CASA COM'],
+            arr.map(g => ({ c:[ esc(g.codigo||''), fonteTxt(g), F(tot2(g.total)), esc(g.ficou), esc(g.tambem.join('; ')) ] })), 'aud'),
+          { sempre:true });
+      }
+    }
+
+    /* ---- 6. fontes fora das listas ---- */
+    if (opt('oFonte')) {
+      const arr = Object.values(foraFonte).sort(porValor);
+      if (!arr.length) {
+        PG('AUDITORIA - RECEITAS - FONTES FORA DAS LISTAS', vazio('Todas as fontes estão em Recurso Próprio ou Outras Fontes.'), { sempre:true });
+      } else {
+        PG('AUDITORIA - RECEITAS - FONTES FORA DAS LISTAS',
+          nota('Registros com fonte vazia ou não listada em <b>Recurso Próprio</b> / <b>Outras Fontes</b>. Entram no Consolidado, mas não somam em nenhum dos dois grupos.') +
+          RT(['FONTE','Nº REGISTROS', hP, hA, 'EXEMPLOS DE CÓDIGO'],
+            arr.map(g => ({ c:[ esc(g.fonte), String(g.n), F(g.total[P]), F(g.total[a]), esc([...g.cods].join(', ')) ] })), 'aud'),
+          { sempre:true });
+      }
+    }
+
+    /* ---- 7. rubricas sem movimento ---- */
+    if (opt('oSemMov')) {
+      const zeradas = rubs.filter(r => { const u = uso.get(r.nome); return !u.n; });
+      const crit = r => {
+        const p = [];
+        if ((r.prefixos||[]).length) p.push('prefixos: ' + r.prefixos.join(', '));
+        if ((r.codigos_exatos||[]).length) p.push('códigos: ' + r.codigos_exatos.join(', '));
+        if ((r.fontes||[]).length) p.push('fontes: ' + r.fontes.join(', '));
+        if (r.a_partir_de) p.push('a partir de ' + r.a_partir_de);
+        return p.join(' · ') || '—';
+      };
+      if (!zeradas.length) {
+        PG('AUDITORIA - RECEITAS - RUBRICAS SEM MOVIMENTO', vazio('Todas as rubricas cadastradas tiveram movimento no período.'), { sempre:true });
+      } else {
+        PG('AUDITORIA - RECEITAS - RUBRICAS SEM MOVIMENTO',
+          nota(`Rubricas cadastradas que não receberam nenhum registro nos ${rotP}. Podem estar com código/fonte errados, ou serem rubricas sem arrecadação no período.`) +
+          TB(['RUBRICA','TIPO','SINAL','CRITÉRIO CADASTRADO'],
+            zeradas.map(r => ({ c:[ esc(r.nome), esc(r.tipo || 'critério'), r.sinal === -1 ? 'subtrai (−)' : 'soma (+)', esc(crit(r)) ] }))),
+          { sempre:true });
+      }
+    }
+  }
+});
+</script>
+</body>
+</html>
