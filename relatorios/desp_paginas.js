@@ -17,10 +17,7 @@ DSP.ap = r => {
 };
 DSP.temas = () => (CTX.cfg.despesa.temas||[]).filter(t =>
   !['valor_fixo','residual','total','reservado_zero'].includes(t.tipo) && t.filtro && t.filtro.length);
-DSP.casa = (r, t) => aplicaFiltro(r, t.filtro) && !(t.excluir && t.excluir.some(n => {
-  const x = CTX.cfg.despesa.temas.find(y => y.nome === n);
-  return x && aplicaFiltro(r, x.filtro);
-}));
+DSP.casa = (r, t) => casaTema(r, t);   // exclusivo: cada registro pertence a um só tema (ver comum.js)
 
 /* página padrão: título preto no topo (como o modelo) + conteúdo */
 DSP.pg = (titulo, html, rows) => PG('', `<div class="lt-h">${titulo}</div>${html}`, { cab:false, rows });
@@ -75,21 +72,19 @@ DSP.matrizPg = (v, ano, tema) => {
   DSP.pg(tema ? tema.nome.toUpperCase() : 'DESPESAS POR UNIDADE', tab ? css + tab : '', rows);
 };
 
-/* ---------- CLASSIFICAÇÃO REGISTRO A REGISTRO (base do residual e da auditoria) ----------
-   Cada registro do balancete, já filtrado pelas fontes da VISÃO (ft01 / outras / consolidado),
-   é testado contra todos os temas:
-     - 0 temas  -> "sem tema" = residual REAL (OUTRAS DESPESAS)
-     - 1 tema   -> entra só nesse tema
-     - 2+ temas -> SOBREPOSIÇÃO: o valor é somado em cada tema e aparece várias vezes
-   Total = sem tema + soma dos temas - excesso de sobreposição. Se o excesso for > 0, a subtração
-   (total - soma dos temas) fica menor que o residual real e pode até ficar negativa. */
+/* ---------- CLASSIFICAÇÃO REGISTRO A REGISTRO (base do residual e das auditorias) ----------
+   Cada registro, já filtrado pelas fontes da VISÃO (ft01 / outras / consolidado), é testado contra os temas:
+     - 0 temas -> "sem tema" = resíduo REAL (OUTRAS DESPESAS)
+     - 1 tema  -> entra nesse tema
+     - 2+ temas-> SOBREPOSIÇÃO: entra só no vencedor (temasDoRegistro()[0]); os demais não recebem o valor.
+   Como cada registro conta uma única vez:  total = sem tema + soma dos temas  (sempre). */
 DSP.classifica = (v, ano, M) => {
   const f = DSP.fontes(v), temas = DSP.temas();
   const z = () => ({ mes:0, acum:0, n:0 });
   const add = (o, val, mes) => { o.acum += val; o.n++; if (mes === M) o.mes += val; };
-  const R = { total:z(), semTema:z(), excesso:z(), neg:z(), fonteNula:z(),
-              porTema:new Map(temas.map(t => [t.nome, Object.assign(z(), { so:0, comp:0 })])),
-              combos:new Map(), semTemaDet:new Map() };
+  const R = { total:z(), semTema:z(), sobrep:z(), neg:z(), fonteNula:z(),
+              porTema:new Map(temas.map(t => [t.nome, Object.assign(z(), { so:0, ganho:0, cedido:0 })])),
+              combos:new Map(), regs:new Map(), semTemaDet:new Map() };
   for (const p of periodos('desp')) {
     if (p.ano !== ano || p.mes > M) continue;
     for (const r of p.dados) {
@@ -99,7 +94,7 @@ DSP.classifica = (v, ano, M) => {
       add(R.total, val, p.mes);
       if (val < 0) add(R.neg, val, p.mes);
       if (r.fonte == null) add(R.fonteNula, val, p.mes);
-      const hit = temas.filter(t => DSP.casa(r, t));
+      const hit = temasDoRegistro(r);
       if (!hit.length) {
         add(R.semTema, val, p.mes);
         const k = `${r.elemento}|${r.subelemento}|${r.fonte}`;
@@ -108,16 +103,18 @@ DSP.classifica = (v, ano, M) => {
         add(R.semTemaDet.get(k), val, p.mes);
         continue;
       }
-      for (const t of hit) {
-        const o = R.porTema.get(t.nome); add(o, val, p.mes);
-        if (hit.length === 1) o.so += val; else o.comp += val;
-      }
-      if (hit.length > 1) {
-        const ex = val * (hit.length - 1);
-        R.excesso.acum += ex; R.excesso.n++; if (p.mes === M) R.excesso.mes += ex;
+      const venc = hit[0], o = R.porTema.get(venc.nome);
+      add(o, val, p.mes);
+      if (hit.length === 1) o.so += val;
+      else {
+        o.ganho += val; add(R.sobrep, val, p.mes);
+        for (const t of hit.slice(1)) { const q = R.porTema.get(t.nome); if (q) q.cedido += val; }
         const k = hit.map(t => t.nome).sort().join(' + ');
-        if (!R.combos.has(k)) R.combos.set(k, Object.assign(z(), { exMes:0, exAcum:0 }));
-        const c = R.combos.get(k); add(c, val, p.mes); c.exAcum += ex; if (p.mes === M) c.exMes += ex;
+        if (!R.combos.has(k)) R.combos.set(k, Object.assign(z(), { venc:venc.nome, hit }));
+        add(R.combos.get(k), val, p.mes);
+        const kr = `${k}#${r.unidade}|${r.elemento}|${r.subelemento}|${r.fonte}`;
+        if (!R.regs.has(kr)) R.regs.set(kr, Object.assign(z(), { un:r.unidade, el:r.elemento, sub:r.subelemento, fonte:r.fonte, venc:venc.nome, temas:hit.map(t => t.nome) }));
+        add(R.regs.get(kr), val, p.mes);
       }
     }
   }
@@ -125,8 +122,6 @@ DSP.classifica = (v, ano, M) => {
 };
 
 /* ---------- RESUMO POR TEMA ---------- */
-/* OUTRAS DESPESAS = registros que não caíram em nenhum tema, dentro das fontes da visão.
-   Se houver sobreposição, uma linha própria "(−) SOBREPOSIÇÃO ENTRE TEMAS" mostra o excesso e o TOTAL fecha. */
 DSP.resumoTema = (v, a, P, M) => {
   const mes = _mesNome(M), temas = DSP.temas();
   for (const ano of [P, a]) {
@@ -136,8 +131,6 @@ DSP.resumoTema = (v, a, P, M) => {
       return { c:[esc(t.nome), RS(o.mes), SH(o.mes, totMes), null, RS(o.acum), SH(o.acum, totAc)] };
     });
     rows.push({ k:'o', c:['OUTRAS DESPESAS', RS(c.semTema.mes), SH(c.semTema.mes, totMes), null, RS(c.semTema.acum), SH(c.semTema.acum, totAc)] });
-    if (Math.abs(c.excesso.acum) > 0.005 || Math.abs(c.excesso.mes) > 0.005)
-      rows.push({ k:'o', c:['(−) SOBREPOSIÇÃO ENTRE TEMAS', RS(-c.excesso.mes), SH(-c.excesso.mes, totMes), null, RS(-c.excesso.acum), SH(-c.excesso.acum, totAc)] });
     rows.push({ k:'b', c:['TOTAL', RS(totMes), SH(totMes, totMes), null, RS(totAc), SH(totAc, totAc)] });
     const tab = RT([_cap(`RESUMO POR TEMA — ${DSP.suf(v)} — ${ano}`, 6), ['DESPESA', `${mes}/${ano}`, '%', null, 'ACUMULADO', '%']], rows, 't-dsp');
     DSP.pg('RESUMO POR TEMA', tab, rows);
@@ -357,65 +350,76 @@ DSP.temDadosTemaVisao = (tema, v, P, a, M) => {
 };
 
 /* =========================================================================
-   AUDITORIA DO RESIDUAL — por que "OUTRAS DESPESAS" dá o valor que dá
-   Usa a mesma regra do Resumo por Tema (DSP.classifica), por visão e por ano.
+   AUDITORIA DO RESÍDUO — de onde vem "OUTRAS DESPESAS" (mesma regra do Resumo por Tema)
    ========================================================================= */
 DSP.auditoriaResiduo = (v, a, P, M) => {
-  const mes = _mesNome(M), TOP = 40;
+  const mes = _mesNome(M), TOP = 40, n = x => nf(x, 0);
   for (const ano of [P, a]) {
     const c = DSP.classifica(v, ano, M), suf = `${DSP.suf(v)} — ${ano}`;
     const somaT = k => { let s = 0; c.porTema.forEach(o => s += o[k]); return s; };
     const sTM = somaT('mes'), sTA = somaT('acum');
-    const subM = c.total.mes - sTM, subA = c.total.acum - sTA;
-    const realM = c.semTema.mes, realA = c.semTema.acum;
-    const n = x => nf(x, 0);
+    const difM = c.total.mes - sTM - c.semTema.mes, difA = c.total.acum - sTA - c.semTema.acum;
 
-    /* 1) RECONCILIAÇÃO */
     const r1 = [
       { c:['Total da despesa liquidada na visão', n(c.total.n), RS(c.total.mes), RS(c.total.acum)] },
-      { c:['(−) Soma dos temas (como no Resumo por Tema)', '', RS(sTM), RS(sTA)] },
-      { k:'b', c:['= Resíduo por subtração (total − temas)', '', RS(subM), RS(subA)] },
+      { c:['(−) Registros atribuídos a algum tema', n(c.total.n - c.semTema.n), RS(sTM), RS(sTA)] },
+      { k:'b', c:['= OUTRAS DESPESAS (registros sem tema)', n(c.semTema.n), RS(c.semTema.mes), RS(c.semTema.acum)] },
+      { c:['Conferência: total − temas − resíduo (deve ser zero)', '', RS(difM), RS(difA)] },
       { c:['', '', '', ''] },
-      { c:['Registros que não casam com nenhum tema (resíduo REAL)', n(c.semTema.n), RS(realM), RS(realA)] },
-      { c:['(−) Valor contado em mais de um tema (sobreposição)', n(c.excesso.n), RS(-c.excesso.mes), RS(-c.excesso.acum)] },
-      { k:'b', c:['= Resíduo por subtração (decomposto)', '', RS(realM - c.excesso.mes), RS(realA - c.excesso.acum)] },
-      { c:['Conferência (deve ser zero)', '', RS(subM - (realM - c.excesso.mes)), RS(subA - (realA - c.excesso.acum))] },
-      { c:['', '', '', ''] },
+      { c:['Informativo: registros que casavam com 2+ temas (atribuídos por prioridade)', n(c.sobrep.n), RS(c.sobrep.mes), RS(c.sobrep.acum)] },
       { c:['Informativo: registros com valor negativo (estornos/anulações)', n(c.neg.n), RS(c.neg.mes), RS(c.neg.acum)] },
       { c:['Informativo: registros com fonte vazia (entram em todas as visões)', n(c.fonteNula.n), RS(c.fonteNula.mes), RS(c.fonteNula.acum)] }
     ];
-    let diag;
-    if (c.excesso.acum > 0.005 && subA < 0 && realA >= 0)
-      diag = `Causa: <b>sobreposição entre temas</b>. O resíduo real é ${RS(realA)}, mas ${RS(c.excesso.acum)} foram contados em mais de um tema. Veja a tabela "Sobreposições".`;
-    else if (realA < 0)
-      diag = `O resíduo real (registros sem tema) é negativo: há estornos/anulações sem tema. Veja "Registros sem tema".`;
-    else if (c.excesso.acum > 0.005)
-      diag = `Há sobreposição de ${RS(c.excesso.acum)} entre temas; o resíduo por subtração fica subestimado.`;
-    else diag = 'Sem sobreposição entre temas: o resíduo por subtração é igual ao resíduo real.';
+    const aviso_ = c.sobrep.n ? `Atenção: ${n(c.sobrep.n)} registros casam com mais de um tema (${RS(c.sobrep.acum)}). Já não duplicam, mas devem ser corrigidos: veja a Auditoria de Sobreposições.` : 'Sem sobreposição entre temas nesta visão.';
     const t1 = RT([_cap(`AUDITORIA DO RESÍDUO — ${suf} — ACUMULADO ATÉ ${mes}`, 4), ['COMPOSIÇÃO', 'REGISTROS', `${mes}/${ano}`, 'ACUMULADO']], r1, 't-dsp');
-    DSP.pg('AUDITORIA DO RESÍDUO', `<div class="lt-cap">${diag}</div>` + t1, r1);
+    DSP.pg('AUDITORIA DO RESÍDUO', `<div class="lt-cap">${aviso_}</div>` + t1, r1);
 
-    /* 2) TEMAS */
-    const r2 = [...c.porTema].map(([nome, o]) => ({ c:[esc(nome), n(o.n), RS(o.mes), RS(o.acum), RS(o.so), RS(o.comp)] }));
-    r2.push({ k:'b', c:['SOMA DOS TEMAS', n(sum([...c.porTema.values()], o => o.n)), RS(sTM), RS(sTA), RS(somaT('so')), RS(somaT('comp'))] });
-    const t2 = RT([_cap(`VALORES POR TEMA — ${suf}`, 6), ['TEMA', 'REGISTROS', `${mes}/${ano}`, 'ACUMULADO', 'SÓ NESTE TEMA', 'COMPARTILHADO']], r2, 't-dsp');
+    const r2 = [...c.porTema].map(([nome, o]) => ({ c:[esc(nome), n(o.n), RS(o.mes), RS(o.acum), RS(o.so), RS(o.ganho), RS(o.cedido)] }));
+    r2.push({ k:'b', c:['SOMA DOS TEMAS', n(sum([...c.porTema.values()], o => o.n)), RS(sTM), RS(sTA), RS(somaT('so')), RS(somaT('ganho')), RS(somaT('cedido'))] });
+    const t2 = RT([_cap(`VALORES POR TEMA — ${suf}`, 7), ['TEMA', 'REGISTROS', `${mes}/${ano}`, 'ACUMULADO', 'EXCLUSIVO', 'GANHO POR PRIORIDADE', 'CEDIDO A OUTRO TEMA']], r2, 't-dsp');
     DSP.pg('AUDITORIA DO RESÍDUO — TEMAS', t2, r2);
 
-    /* 3) SOBREPOSIÇÕES */
-    const lista = [...c.combos].sort((x, y) => Math.abs(y[1].exAcum) - Math.abs(x[1].exAcum));
-    const r3 = lista.slice(0, TOP).map(([k, o]) => ({ c:[esc(k), n(o.n), RS(o.mes), RS(o.acum), RS(o.exAcum)] }));
-    if (lista.length > TOP) r3.push({ k:'o', c:[`demais ${lista.length - TOP} combinações`, '', '', '', RS(sum(lista.slice(TOP), x => x[1].exAcum))] });
-    if (!r3.length) r3.push({ c:['Nenhuma sobreposição encontrada', '', '', '', ''] });
-    else r3.push({ k:'b', c:['TOTAL EXCEDENTE', n(c.excesso.n), '', '', RS(c.excesso.acum)] });
-    const t3 = RT([_cap(`SOBREPOSIÇÕES ENTRE TEMAS — ${suf}`, 5), ['TEMAS QUE DISPUTAM O MESMO REGISTRO', 'REGISTROS', `${mes}/${ano}`, 'ACUMULADO', 'CONTADO A MAIS']], r3, 't-dsp');
-    DSP.pg('AUDITORIA DO RESÍDUO — SOBREPOSIÇÕES', t3, r3);
-
-    /* 4) REGISTROS SEM TEMA */
     const det = [...c.semTemaDet.values()].sort((x, y) => Math.abs(y.acum) - Math.abs(x.acum));
     const r4 = det.slice(0, TOP).map(o => ({ c:[`${o.el ?? ''}.${o.sub ?? ''}`, esc(String(o.rot || '')), o.fonte ?? '', n(o.n), RS(o.mes), RS(o.acum)] }));
     if (det.length > TOP) r4.push({ k:'o', c:[`demais ${det.length - TOP} linhas`, '', '', '', '', RS(sum(det.slice(TOP), x => x.acum))] });
-    r4.push({ k:'b', c:['TOTAL SEM TEMA', '', '', n(c.semTema.n), RS(realM), RS(realA)] });
-    const t4 = RT([_cap(`REGISTROS SEM TEMA (RESÍDUO REAL) — ${suf}`, 6), ['ELEMENTO.SUB', 'DESCRIÇÃO', 'FONTE', 'REGISTROS', `${mes}/${ano}`, 'ACUMULADO']], r4, 't-dsp');
+    r4.push({ k:'b', c:['TOTAL SEM TEMA', '', '', n(c.semTema.n), RS(c.semTema.mes), RS(c.semTema.acum)] });
+    const t4 = RT([_cap(`REGISTROS SEM TEMA (OUTRAS DESPESAS) — ${suf}`, 6), ['ELEMENTO.SUB', 'DESCRIÇÃO', 'FONTE', 'REGISTROS', `${mes}/${ano}`, 'ACUMULADO']], r4, 't-dsp');
     DSP.pg('AUDITORIA DO RESÍDUO — SEM TEMA', t4, r4);
+  }
+};
+
+/* =========================================================================
+   AUDITORIA DE SOBREPOSIÇÕES — registros que casam com mais de um tema
+   O cálculo já atribui cada registro a um só tema (o vencedor); este relatório mostra
+   quais temas disputam, quem venceu, por quê, e quais registros estão envolvidos.
+   ========================================================================= */
+DSP.auditoriaSobreposicao = (v, a, P, M) => {
+  const mes = _mesNome(M), TOP = 40, n = x => nf(x, 0);
+  const motivo = hit => {
+    const [x, y] = hit;
+    if ((x.prioridade ?? 1e6) !== (y.prioridade ?? 1e6)) return 'prioridade';
+    if (x.filtro.length !== y.filtro.length) return 'mais específico';
+    return 'ordem na configuração';
+  };
+  for (const ano of [P, a]) {
+    const c = DSP.classifica(v, ano, M), suf = `${DSP.suf(v)} — ${ano}`;
+    const lista = [...c.combos].sort((x, y) => Math.abs(y[1].acum) - Math.abs(x[1].acum));
+    const r1 = lista.slice(0, TOP).map(([k, o]) => ({ c:[esc(k), esc(o.venc), motivo(o.hit), n(o.n), RS(o.mes), RS(o.acum)] }));
+    if (lista.length > TOP) r1.push({ k:'o', c:[`demais ${lista.length - TOP} combinações`, '', '', '', '', RS(sum(lista.slice(TOP), x => x[1].acum))] });
+    if (!r1.length) r1.push({ c:['Nenhuma sobreposição encontrada', '', '', '', '', ''] });
+    else r1.push({ k:'b', c:['TOTAL EM SOBREPOSIÇÃO', '', '', n(c.sobrep.n), RS(c.sobrep.mes), RS(c.sobrep.acum)] });
+    const orient = c.sobrep.n
+      ? 'Para corrigir: ajuste o filtro dos temas em disputa, use "excluir" ou defina "prioridade" no tema que deve ficar com o registro.'
+      : 'Os filtros dos temas não se sobrepõem nesta visão.';
+    const t1 = RT([_cap(`SOBREPOSIÇÕES ENTRE TEMAS — ${suf} — ACUMULADO ATÉ ${mes}`, 6),
+      ['TEMAS EM DISPUTA', 'FICOU COM', 'CRITÉRIO', 'REGISTROS', `${mes}/${ano}`, 'ACUMULADO']], r1, 't-dsp');
+    DSP.pg('AUDITORIA DE SOBREPOSIÇÕES', `<div class="lt-cap">${orient}</div>` + t1, r1);
+
+    if (!c.regs.size) continue;
+    const det = [...c.regs.values()].sort((x, y) => Math.abs(y.acum) - Math.abs(x.acum));
+    const r2 = det.slice(0, TOP).map(o => ({ c:[esc(String(o.un || '')), `${o.el ?? ''}.${o.sub ?? ''}`, o.fonte ?? '', esc(o.temas.join(' + ')), esc(o.venc), n(o.n), RS(o.acum)] }));
+    if (det.length > TOP) r2.push({ k:'o', c:[`demais ${det.length - TOP} linhas`, '', '', '', '', '', RS(sum(det.slice(TOP), x => x.acum))] });
+    const t2 = RT([_cap(`REGISTROS EM SOBREPOSIÇÃO — ${suf}`, 7), ['UNIDADE', 'ELEMENTO.SUB', 'FONTE', 'TEMAS EM DISPUTA', 'FICOU COM', 'REGISTROS', 'ACUMULADO']], r2, 't-dsp');
+    DSP.pg('AUDITORIA DE SOBREPOSIÇÕES — REGISTROS', t2, r2);
   }
 };

@@ -52,7 +52,12 @@
   {
     "arq": "desp_auditoria_residuo.html",
     "nome": "Despesas — Auditoria do Resíduo",
-    "desc": "Reconciliação de 'Outras Despesas': total, temas, sobreposições e registros sem tema."
+    "desc": "Composição de 'Outras Despesas': total, temas e registros sem tema."
+  },
+  {
+    "arq": "desp_auditoria_sobreposicao.html",
+    "nome": "Despesas — Auditoria de Sobreposições",
+    "desc": "Registros que casam com mais de um tema: temas em disputa, quem ficou com o valor e por quê."
   },
   {
     "arq": "rec.html",

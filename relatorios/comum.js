@@ -78,6 +78,40 @@ function okCond(reg, cond) {
 }
 const aplicaFiltro = (reg, filtro) => !filtro || !filtro.length || filtro.every(c=>okCond(reg,c));
 
+/* ---------- Temas de despesa: cada registro pertence a UM ÚNICO tema ----------
+   Se os filtros de dois ou mais temas casam com o mesmo registro (sobreposição), ele é atribuído
+   só ao tema vencedor, e o valor nunca é somado duas vezes. Ordem de desempate:
+     1) campo "prioridade" do tema (menor número vence), se existir na configuração;
+     2) tema com mais condições no filtro (mais específico);
+     3) ordem do tema na configuração.
+   As sobreposições são listadas no relatório "Auditoria de Sobreposições" para corrigir os filtros. */
+let _tvCache = { cfg:null, temas:null, ord:[], mapa:new WeakMap() };
+function temasCriterio() {
+  const ts = (CTX.cfg.despesa && CTX.cfg.despesa.temas) || [];
+  if (_tvCache.cfg !== CTX.cfg || _tvCache.temas !== ts) {
+    const ord = ts.map((t,i) => ({ t, i }))
+      .filter(({ t }) => !['valor_fixo','residual','total','reservado_zero'].includes(t.tipo) && t.filtro && t.filtro.length)
+      .sort((x,y) => (x.t.prioridade ?? 1e6) - (y.t.prioridade ?? 1e6) || y.t.filtro.length - x.t.filtro.length || x.i - y.i)
+      .map(o => o.t);
+    _tvCache = { cfg:CTX.cfg, temas:ts, ord, mapa:new WeakMap() };
+  }
+  return _tvCache.ord;
+}
+function temaBruto(r, t) {
+  return aplicaFiltro(r, t.filtro) && !(t.excluir && t.excluir.some(n => {
+    const x = (CTX.cfg.despesa.temas||[]).find(y => y.nome === n);
+    return x && aplicaFiltro(r, x.filtro);
+  }));
+}
+/* todos os temas cujo filtro casa com o registro, já em ordem de prioridade (o 1º é o vencedor) */
+function temasDoRegistro(r) {
+  const ord = temasCriterio();
+  let h = _tvCache.mapa.get(r);
+  if (!h) { h = ord.filter(t => temaBruto(r, t)); _tvCache.mapa.set(r, h); }
+  return h;
+}
+const casaTema = (r, t) => { const h = temasDoRegistro(r); return h.length > 0 && h[0] === t; };
+
 function fontesDaVisao(visao) {
   const fpv = (CTX.cfg.editavel && CTX.cfg.editavel.fontes_por_visao) || {};
   if (visao === 'todas') return null;
@@ -113,11 +147,7 @@ function calcularDespesa(visao, metrica='liquidado') {
     for (const uf of universos) {
       for (const r of regs) {
         if (uf && r.fonte!=null && !uf.includes(r.fonte)) continue;
-        if (!aplicaFiltro(r, tema.filtro)) continue;
-        if (tema.excluir && tema.excluir.some(n => {
-          const x = cfg.despesa.temas.find(y=>y.nome===n);
-          return x && aplicaFiltro(r, x.filtro);
-        })) continue;
+        if (!casaTema(r, tema)) continue;
         out[r.ano][r.mes-1] += r._v;
       }
     }
@@ -292,11 +322,7 @@ function totaisTema(visao, tema, ano, M) {
     if (p.ano !== ano) continue;
     for (const r of p.dados) {
       if (fontes && r.fonte!=null && !fontes.includes(r.fonte)) continue;
-      if (!aplicaFiltro(r, tema.filtro)) continue;
-      if (tema.excluir && tema.excluir.some(n => {
-        const x = CTX.cfg.despesa.temas.find(y=>y.nome===n);
-        return x && aplicaFiltro(r, x.filtro);
-      })) continue;
+      if (!casaTema(r, tema)) continue;
       if (p.mes === M) mes += (r.liquidado||0);
       if (p.mes <= M) acum += (r.liquidado||0);
     }
