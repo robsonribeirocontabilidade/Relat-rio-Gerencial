@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head><meta charset="utf-8"><title>Despesas — Auditoria do Resíduo (Outras Despesas)</title></head>
+<body>
+<script src="comum.js?v=10"></script>
+<script src="desp_paginas.js?v=10"></script>
+<script>
+iniciarRelatorio({
+  titulo: 'Despesas — Auditoria do Resíduo (Outras Despesas)',
+  opcoes: [
+    { id:'oFt01',    rotulo:'Recurso próprio (fonte 01)', padrao:true },
+    { id:'oOutras',  rotulo:'Outras fontes',              padrao:true },
+    { id:'oConsol',  rotulo:'Consolidado',                padrao:false }
+  ],
+  gerar({ a, P, M, opt }) {
+    const visoes = [];
+    if (opt('oFt01'))   visoes.push('ft01');
+    if (opt('oOutras')) visoes.push('outras');
+    if (opt('oConsol')) visoes.push('consolidado');
+    // O residual e as sobreposições seguem a natureza de cada visão:
+    // recurso próprio usa só as fontes de recurso próprio; outras fontes, só as demais.
+    for (const v of visoes) DSP.auditoriaResiduo(v, a, P, M);
+  }
+});
+</script>
+</body>
+</html>
