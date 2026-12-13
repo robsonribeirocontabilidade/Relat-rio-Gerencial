@@ -453,31 +453,134 @@ function tela() {
 }
 
 /* =========================================================================
-   5. ABA INÍCIO (DASHBOARD)
+   5. ABA INÍCIO (INSTRUÇÕES DE USO)
    ========================================================================= */
 function telaInicio() {
-  const u = EST.base.atualizado_em;
-  const dataStr = u ? new Date(u).toLocaleString('pt-BR') : 'Nenhuma importação';
-  const n = Object.keys(EST.base.per).length;
-  let importados = Object.entries(EST.base.per).sort((a,b)=>b[0].localeCompare(a[0])).slice(0,5);
+  const css = `<style>
+    .ini-flow{display:flex;flex-wrap:wrap;gap:8px;align-items:stretch;justify-content:center;margin:14px 0 4px}
+    .ini-fl{background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:10px 14px;text-align:center;min-width:140px;flex:1;max-width:210px}
+    .ini-fl b{display:block;color:var(--ac);font-size:13px}
+    .ini-fl span{font-size:12px;color:var(--mu)}
+    .ini-ar{align-self:center;font-size:20px;color:var(--mu)}
+    .ini-step{display:flex;gap:14px;align-items:flex-start}
+    .ini-step>div:last-child{flex:1;min-width:0}
+    .ini-n{flex:none;width:34px;height:34px;border-radius:50%;background:var(--ac);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:16px}
+    .ini-step h2{margin:4px 0 8px;font-size:17px}
+    .ini-path{display:inline-block;background:var(--bg);border:1px solid var(--bd);border-radius:6px;padding:3px 8px;font-size:12px;font-weight:600;line-height:1.8}
+    .ini-2{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px;margin:10px 0}
+    .ini-box{background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:12px;font-size:13px;line-height:1.5}
+    .ini-box h3{margin:0 0 6px;font-size:14px;color:var(--ac)}
+    .ini-box ul{margin:6px 0 0;padding-left:18px}
+    .ini-warn,.ini-tip{background:var(--bg);padding:8px 12px;border-radius:4px;font-size:13px;margin:10px 0;line-height:1.5}
+    .ini-warn{border-left:4px solid var(--wn)}
+    .ini-tip{border-left:4px solid var(--ok)}
+    .ini-box ol{margin:6px 0 0;padding-left:20px}
+    .ini-card p{font-size:13px;line-height:1.55;margin:6px 0}
+  </style>`;
 
-  let h = `
-  <div class="g">
-    <div class="c"><b>${n}</b><span>Períodos na base</span></div>
-    <div class="c"><b>${dataStr.split(' ')[0]}</b><span>Última atualização</span></div>
-    <div class="c"><b>${EST.dirHandle ? esc(EST.dirHandle.name) : 'Navegador'}</b><span>Armazenamento</span></div>
+  const h = css + `
+  <div class="card ini-card">
+    <h2 style="font-size:19px;margin-top:0">Como usar o Sistema Orçamentário</h2>
+    <p>Este sistema transforma os <b>balancetes da receita e da despesa</b> emitidos pelo GCASPP em <b>relatórios gerenciais</b>. O trabalho do dia a dia resume-se a quatro etapas:</p>
+    <div class="ini-flow">
+      <div class="ini-fl"><b>1. Exportar</b><span>balancetes no GCASPP</span></div><div class="ini-ar">›</div>
+      <div class="ini-fl"><b>2. Importar</b><span>guia Importar</span></div><div class="ini-ar">›</div>
+      <div class="ini-fl"><b>3. Organizar</b><span>guia Filtros (feito uma vez e ajustado quando necessário)</span></div><div class="ini-ar">›</div>
+      <div class="ini-fl"><b>4. Gerar</b><span>guia Relatórios</span></div>
+    </div>
   </div>
-  <div class="card">
-    <h2>Bem-vindo ao Sistema Orçamentário</h2>
-    <p class="s">Utilize o menu superior para navegar. Abaixo estão os últimos períodos importados.</p>
-    <div class="w"><table><tr><th>Período</th><th>Tipo</th><th>Registros</th><th>Data da Importação</th></tr>`;
-  if (importados.length === 0) h += `<tr><td colspan="4" style="text-align:center;color:var(--mu)">Nenhum dado importado ainda.</td></tr>`;
-  else {
-    for (const [k,p] of importados) {
-      h += `<tr><td>${pm(p.mes)}/${p.ano}</td><td>${p.tipo==='desp'?'Despesa':'Receita'}</td><td class="n">${p.n}</td><td>${new Date(p.importado_em).toLocaleString('pt-BR')}</td></tr>`;
-    }
-  }
-  h += `</table></div></div>`;
+
+  <div class="card ini-card"><div class="ini-step"><div class="ini-n">1</div><div>
+    <h2>Exportar os balancetes no GCASPP</h2>
+    <div class="ini-2">
+      <div class="ini-box"><h3>Balancete da Receita</h3>
+        <span class="ini-path">Receita</span> › <span class="ini-path">Relatórios</span> › <span class="ini-path">Balancete da Receita</span></div>
+      <div class="ini-box"><h3>Balancete da Despesa</h3>
+        <span class="ini-path">Despesa</span> › <span class="ini-path">Relatórios</span> › <span class="ini-path">Balancete da Despesa</span></div>
+    </div>
+    <p><b>Nos dois casos</b>, ao exportar, escolha:</p>
+    <ul style="margin:4px 0 0;padding-left:20px;font-size:13px;line-height:1.6">
+      <li>Formato: <b>somente dados</b>, em <b>.xls</b> (Excel);</li>
+      <li>Critério: marque <b>“manter posição relativa”</b>.</li>
+    </ul>
+    <div class="ini-warn">⚠ Não abra e salve o arquivo em outro programa nem altere colunas: o sistema lê o arquivo exatamente como o GCASPP o gera. Se algo for alterado, a importação pode falhar ou trazer valores errados.</div>
+  </div></div></div>
+
+  <div class="card ini-card"><div class="ini-step"><div class="ini-n">2</div><div>
+    <h2>Importar o arquivo aqui</h2>
+    <ol style="font-size:13px;line-height:1.7">
+      <li>No topo da página, confira <b>Ano anterior</b> e <b>Ano vigente</b> e clique em <b>Salvar anos</b> (só precisa refazer quando o ano mudar).</li>
+      <li>Abra a guia <b>Importar</b>.</li>
+      <li>Escolha o <b>Tipo</b> (Despesa ou Receita), o <b>Mês</b> e o <b>Ano</b> a que o balancete se refere.</li>
+      <li>Clique em <b>Selecione o arquivo</b> e escolha o .xls exportado. A importação é imediata.</li>
+      <li>Leia o quadro <b>Conferência</b>: <span class="ok">✓ verde</span> = verificação passou; <span class="wn">⚠ amarelo</span> = atenção; <span class="er">✗ vermelho</span> = problema encontrado. Compare também os totais mostrados com os do balancete original antes de seguir.</li>
+    </ol>
+    <div class="ini-tip">✔ Importou o mesmo mês/tipo de novo? O período anterior é <b>substituído</b>, sem duplicar. Isso serve para corrigir uma importação errada.</div>
+    <p><b>Regras de exclusão (opcional):</b> na parte de baixo da guia Importar é possível mandar o sistema ignorar certos registros em todas as importações (exemplo: <i>Despesa · Fonte · igual a · 4</i>). O balancete é lido por inteiro; só a gravação na base muda.</p>
+    <p><b>Alternativa:</b> se não tiver o arquivo, também dá para colar o conteúdo copiado (TSV) na caixa de texto da guia Importar.</p>
+    <div class="row"><button class="p" onclick="mudarAba('importar')">Ir para Importar</button></div>
+  </div></div></div>
+
+  <div class="card ini-card"><div class="ini-step"><div class="ini-n">3</div><div>
+    <h2>Organizar os dados com a guia Filtros</h2>
+    <p>Os balancetes trazem milhares de linhas. Os filtros dizem ao sistema <b>como agrupar</b> essas linhas nos relatórios. Há três ferramentas:</p>
+    <div class="ini-2">
+      <div class="ini-box"><h3>Temas de Despesa</h3>
+        Agrupam despesas por regras, por exemplo “Material de consumo”.
+        <ul>
+          <li><b>Regra INCLUI</b>: o que entra no tema. <b>Regra EXCETO</b>: o que sai.</li>
+          <li>Critérios disponíveis: unidade, ação, <b>categoria econômica</b> (ex.: 3.3.90), elemento, subelemento, fonte, entre outros.</li>
+          <li>Dentro de uma regra, todas as condições valem ao mesmo tempo. Cada regra pode ter datas de vigência.</li>
+          <li>Exemplo: categoria econômica <b>= 3.3.90</b> E elemento <b>= 30</b>. A categoria evita misturar, por exemplo, 3.3.50.30 com 3.3.90.30.</li>
+          <li>O botão <b>“Ver o que este tema captura”</b> mostra o resultado por mês e avisa se dois temas disputam o mesmo registro.</li>
+        </ul></div>
+      <div class="ini-box"><h3>Rubricas de Receita</h3>
+        Agrupam as receitas.
+        <ul>
+          <li>Por <b>prefixos</b> de código (pega tudo que começa com aquele código) ou por <b>códigos exatos</b>.</li>
+          <li>Tipo <b>Residual</b>: pega o que sobrou. Tipo <b>Por fonte</b>: separa por fonte de recurso.</li>
+          <li><b>Sinal</b>: somar (+) ou subtrair (−), útil para deduções.</li>
+        </ul></div>
+      <div class="ini-box"><h3>De/Para de Unidades</h3>
+        Une nomes diferentes da mesma unidade num <b>apelido</b> único.
+        <ul>
+          <li>Se a unidade mudou de nome de um ano para o outro, os relatórios só comparam corretamente se os dois nomes apontarem para o mesmo apelido.</li>
+          <li>Use <b>+ Novo Apelido</b> e vincule os nomes que aparecem no balancete.</li>
+        </ul></div>
+    </div>
+    <p>Em todas as telas, <b>Ordem</b> define a posição no relatório, e <b>Duplicar</b> copia um tema para servir de modelo.</p>
+    <div class="row"><button class="p" onclick="mudarAba('filtros')">Ir para Filtros</button></div>
+  </div></div></div>
+
+  <div class="card ini-card"><div class="ini-step"><div class="ini-n">4</div><div>
+    <h2>Gerar os relatórios</h2>
+    <p>Na guia <b>Relatórios</b>, clique em <b>Abrir Relatório</b> no que desejar. Cada relatório abre em uma nova aba do navegador e usa os dados que estão na base <b>naquele momento</b>. Importou um mês novo? Basta abrir o relatório de novo.</p>
+    <div class="row"><button class="p" onclick="mudarAba('relatorios')">Ir para Relatórios</button></div>
+  </div></div></div>
+
+  <div class="card ini-card">
+    <h2 style="font-size:17px;margin-top:0">Base de dados e backups</h2>
+    <div class="ini-2">
+      <div class="ini-box"><h3>Base de Dados</h3>Lista todos os meses já importados (tipo, quantidade de registros, data e arquivo de origem). Permite <b>excluir</b> um período que tenha sido importado por engano.</div>
+      <div class="ini-box"><h3>Exportar backup</h3>Em <b>Base de Dados</b> ou <b>Configurações</b>, gera um único arquivo <b>.json</b> com a base, os filtros e o De/Para. É o arquivo que salva o seu trabalho.</div>
+      <div class="ini-box"><h3>Importar backup</h3>Em <b>Configurações</b>. Restaura tudo a partir de um .json (ou leva o trabalho para outro computador). <b>Substitui</b> a base atual.</div>
+      <div class="ini-box"><h3>Pasta local</h3>Em <b>Configurações</b>, escolha uma pasta do computador para o sistema gravar cópias dos arquivos automaticamente. Use <b>Sincronizar Base para a Pasta</b> para atualizar.</div>
+    </div>
+    <div class="ini-warn">⚠ Os dados ficam guardados <b>neste navegador</b>. Limpar o histórico/dados do navegador pode apagá-los. <b>Exporte um backup após cada importação</b> (ou ao menos uma vez por mês) e guarde o arquivo em local seguro.</div>
+    <div class="row"><button onclick="mudarAba('base')">Base de Dados</button><button onclick="mudarAba('config')">Configurações</button></div>
+  </div>
+
+  <div class="card ini-card">
+    <h2 style="font-size:17px;margin-top:0">Dúvidas frequentes</h2>
+    <details><summary><b>Aparece “Nenhum registro encontrado” ao importar</b></summary>
+      <p>Verifique se escolheu o <b>Tipo</b> certo (Despesa/Receita) e se o arquivo foi exportado em <b>somente dados</b> com <b>“manter posição relativa”</b>. Abra “Diagnóstico” na mensagem para ver o que foi lido.</p></details>
+    <details><summary><b>Os totais da Conferência não batem com o balancete</b></summary>
+      <p>Confira o mês e o ano escolhidos e se há <b>regras de exclusão</b> ativas na guia Importar (a conferência avisa em amarelo quando registros foram excluídos). Se o problema persistir, exporte o balancete novamente.</p></details>
+    <details><summary><b>Um tema ou rubrica não mostra o valor esperado</b></summary>
+      <p>Abra o tema, clique em <b>“Ver o que este tema captura”</b> e confira as regras: se faltou a categoria econômica, o elemento pode estar pegando despesas de outra categoria. Veja também se outra regra EXCETO está retirando registros.</p></details>
+    <details><summary><b>Abri o sistema e apareceu “Inicialização do Sistema”</b></summary>
+      <p>É o primeiro acesso neste navegador. Clique em <b>1. Escolher pasta do sistema</b> e selecione a pasta onde estão os arquivos do sistema (<i>configuracao.json</i> e <i>dicionarios.json</i>). Se tiver um backup, carregue-o no passo 4.</p></details>
+  </div>`;
   $('pn').innerHTML = h;
 }
 
