@@ -93,10 +93,5 @@
     "arq": "rec_auditoria_rubricas.html",
     "nome": "Receitas — Auditoria de Rubricas",
     "desc": "Registros sem rubrica, conflitos, fontes fora das listas e conferência do total."
-  },
-  {
-    "arq": "_modelo.html",
-    "nome": "Modelo / diagnóstico da base",
-    "desc": "Base para criar novos relatórios."
   }
 ]
