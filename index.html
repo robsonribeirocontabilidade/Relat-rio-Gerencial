@@ -31,7 +31,10 @@ tr.tot td{font-weight:700;background:var(--card)}
 .g .c span{color:var(--mu);font-size:12px;font-weight:500}
 #st{color:var(--mu);font-size:12px;margin-left:auto}
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:flex-start;justify-content:center;z-index:1000;padding:20px;overflow:auto}
-.modal>div{background:var(--bg);border-radius:8px;padding:24px;max-width:960px;width:100%;margin:auto;box-shadow: 0 10px 25px rgba(0,0,0,0.2)}
+.modal>div{position:relative;background:var(--bg);border-radius:8px;padding:24px;max-width:960px;width:100%;margin:auto;box-shadow: 0 10px 25px rgba(0,0,0,0.2)}
+.modal>div>h2:first-of-type{padding-right:28px}
+.modal .modal-x{position:absolute;top:8px;right:8px;width:28px;height:28px;padding:0;display:flex;align-items:center;justify-content:center;background:transparent;border:none;border-radius:6px;font-size:20px;line-height:1;color:var(--mu);opacity:.7}
+.modal .modal-x:hover{opacity:1;background:rgba(128,128,128,.18)}
 details summary{cursor:pointer;color:var(--mu);font-size:12px;margin:6px 0}
 pre{white-space:pre-wrap;font-size:11px;background:var(--card);padding:8px;border-radius:6px;overflow:auto}
 .nav-tabs { display: flex; gap: 4px; border-bottom: 2px solid var(--bd); margin-bottom: 16px; }
@@ -1034,7 +1037,8 @@ function agregarReceitaPorRubrica(registros, ano) {
    ========================================================================= */
 function modal(html) {
   const m = document.createElement('div'); m.className='modal';
-  m.innerHTML = `<div>${html}</div>`;
+  m.innerHTML = `<div><button type="button" class="modal-x" title="Fechar" aria-label="Fechar">×</button>${html}</div>`;
+  m.querySelector('.modal-x').onclick = fecharModal;
   $('modalHost').appendChild(m);
   return m;
 }
