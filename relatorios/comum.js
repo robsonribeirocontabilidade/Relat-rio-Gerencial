@@ -460,8 +460,8 @@ const LAY_CSS = `
 .rt.t-rec.fill th:first-child,.rt.t-rec.fill td:first-child{width:34%;min-width:0}
 .rt.t-rec.fill th:not(:first-child),.rt.t-rec.fill td:not(:first-child){min-width:0}
 .rt.t-rec.fill th.gap,.rt.t-rec.fill td.gap{width:3mm;padding:0}
-/* v13: títulos das colunas quebram em 2 linhas (antes: nowrap + colunas fixas = texto invadia a coluna vizinha) */
-.rt.t-rec.fill th{white-space:normal!important;word-break:normal;overflow:hidden;text-align:center;line-height:1.15;font-size:8.5pt;padding:2px 3px}
+/* v14: cabeçalho do Resumo/Variação de receitas com fonte menor, para o título caber na coluna */
+.rt.t-rec.fill th{font-size:7pt!important;white-space:nowrap;overflow:hidden;text-align:center;padding:2px 2px;line-height:1.1}
 .rt.t-rec.fill td{overflow:hidden;padding:2px 4px}
 .rt.t-rec.big{font-size:12pt}
 .rt.t-rec.big td,.rt.t-rec.big th{padding:3px 8px}
