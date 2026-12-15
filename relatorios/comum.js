@@ -62,14 +62,19 @@ function ultimoMes(tipo, ano) { const m = periodosTodos(tipo).filter(p=>p.ano===
 function mesesAusentes(tipo, ano, M) { return ar12(m=>m).filter(m=>m<=M && !regsDe(tipo,ano,m)).map(pm); }
 
 /* ---------- filtros ---------- */
-/* categoria econômica = código C.G.MM da natureza (ex.: 3.3.90, 4.4.50); derivada da natureza, então bases antigas não precisam reimportar */
+/* categoria econômica (3=corrente, 4=capital), grupo e modalidade de aplicação (ex.: 50, 90) vêm da natureza "C.G.MM.EE"; usa o campo gravado ou deriva da natureza (bases antigas não precisam reimportar) */
 const campoReg = (reg, campo) => {
-  if (campo === 'categoria') { const n = String(reg.natureza || ''); if (n.length >= 6) return n.slice(0, 6); }
-  return reg[campo];
+  const v = reg[campo];
+  if (v != null && v !== '') return v;
+  const n = String(reg.natureza || '');
+  if (campo === 'categoria') return n[0] || '';
+  if (campo === 'grupo') return n[2] || '';
+  if (campo === 'modalidade') return n.slice(4, 6);
+  return v;
 };
 function okCond(reg, cond) {
   const v = campoReg(reg, cond.campo);
-  const N = ['elemento','subelemento','fonte','atividade','programa','funcao','subfuncao'].includes(cond.campo);
+  const N = ['categoria','grupo','modalidade','elemento','subelemento','fonte','atividade','programa','funcao','subfuncao'].includes(cond.campo);
   const val = N ? parseInt(cond.valor,10) : String(cond.valor||'').trim();
   switch (cond.op) {
     case '=':  return N ? parseInt(v,10)===val : norm(v)===norm(cond.valor);
@@ -256,10 +261,20 @@ function calcularReceita(visao, campo='mes') {
        - se a rubrica tem `fontes`, a fonte do registro precisa estar na lista;
        - se tem prefixos/códigos exatos, o código precisa bater (interseção com a fonte);
        - rubrica `por_fonte` sem código casa só pela fonte. */
-  const casa = (rub, r) => {
+  const casa = (rub, r, ano, mes) => {
+    const k = _kp(ano, mes);
+    if (!regraVigente(rub, k)) return false;          /* vigência da rubrica (campos de/ate, AAAA-MM) */
     const temFontes = Array.isArray(rub.fontes) && rub.fontes.length > 0;
     if (temFontes) { const f = r.fonte == null ? null : parseInt(r.fonte, 10); if (!rub.fontes.map(Number).includes(f)) return false; }
     else if (rub.tipo === 'por_fonte') return false;
+    /* NOVO: rubrica com regras INCLUI/EXCETO (cada uma com condições e período próprio), igual aos temas de despesa */
+    if (Array.isArray(rub.regras) && rub.regras.length) {
+      const rs = rub.regras.map(g => Object.assign({ acao:'incluir' }, g));
+      const vale = g => g.filtro && g.filtro.length && regraVigente(g, k) && aplicaFiltro(r, g.filtro);
+      if (!rs.some(g => g.acao !== 'excluir' && vale(g))) return false;
+      if (rs.some(g => g.acao === 'excluir' && vale(g))) return false;
+      return true;
+    }
     const temCodigo = (rub.prefixos && rub.prefixos.length) || (rub.codigos_exatos && rub.codigos_exatos.length);
     if (temCodigo) {
       const c = String(r.codigo || '');
@@ -279,7 +294,7 @@ function calcularReceita(visao, campo='mes') {
   const totalBloco = {}, outras = {};
   for (const a of anos) { totalBloco[a] = Array(12).fill(0); outras[a] = Array(12).fill(0); }
   for (const x of regs) {
-    const alvo = prioridade.filter(rub => (!rub.a_partir_de || x.ano >= rub.a_partir_de) && casa(rub, x.r));
+    const alvo = prioridade.filter(rub => (!rub.a_partir_de || x.ano >= rub.a_partir_de) && casa(rub, x.r, x.ano, x.m));
     if (alvo.length) {
       const v = valorComSinal(alvo[0], x.v);
       itemDe.get(alvo[0]).series[x.ano][x.m-1] += v;
