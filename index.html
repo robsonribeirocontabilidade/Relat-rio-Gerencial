@@ -866,21 +866,14 @@ function telaFiltros() {
       <div class="w"><table><tr><th>Ordem</th><th>Nome da Rubrica</th><th>Regras</th><th>Ações</th></tr>`;
     rubricas.forEach((r)=>{
       const idx = EST.cfg.receita.rubricas.indexOf(r);
-      // ---- Coluna "Regras" descritiva ----
+      const rsR = regrasRubrica(r);
       const partes = [];
-      if (r.tipo === 'por_fonte') {
-        partes.push(`Por Fonte: ${(r.fontes||[]).join(', ') || '⚠ sem fontes'}`);
-        if (r.prefixos?.length || r.codigos_exatos?.length) {
-          partes.push(`+ código (${[...(r.prefixos||[]),...(r.codigos_exatos||[])].join(', ')})`);
-        }
-      } else if (r.tipo) {
-        partes.push(r.tipo);
-      } else {
-        const cods = [...(r.prefixos||[]),...(r.codigos_exatos||[])];
-        partes.push(cods.length ? cods.join(', ') : '⚠ sem critério');
-      }
-      const det = partes.join(' · ');
-      h += `<tr><td><input type="number" data-ordr="${idx}" value="${r.ordem??''}" style="width:60px"></td><td>${esc(r.nome)}</td><td style="white-space:normal;font-size:11px;max-width:300px">${esc(det)}</td><td><button data-edr="${idx}">Editar</button><button data-dupr="${idx}">Duplicar</button><button data-delr="${idx}" class="er">Excluir</button></td></tr>`;
+      if (r.tipo === 'residual_receita') partes.push('<b>Residual</b> (pega o que sobrar)');
+      rsR.forEach(g => partes.push(`<span class="${g.acao==='excluir'?'er':'ok'}">${g.acao==='excluir'?'✘':'✔'}</span> ${esc(descRegraRub(g))}`));
+      if (r.de || r.ate || r.a_partir_de) partes.push('<i>rubrica vigente ' + esc(descPeriodo({de:r.de||(r.a_partir_de?r.a_partir_de+'-01':''), ate:r.ate||''})) + '</i>');
+      if (!rsR.length && r.tipo !== 'residual_receita') partes.push('<span class="wn">⚠ sem critério</span>');
+      const det = partes.join('<br>');
+      h += `<tr><td><input type="number" data-ordr="${idx}" value="${r.ordem??''}" style="width:60px"></td><td>${esc(r.nome)}</td><td style="white-space:normal;font-size:11px;max-width:420px">${det}</td><td><button data-edr="${idx}">Editar</button><button data-dupr="${idx}">Duplicar</button><button data-delr="${idx}" class="er">Excluir</button></td></tr>`;
     });
     h += '</table></div>';
   }
@@ -940,50 +933,86 @@ function valoresUnicosReceita(campo) {
 
 /* =========================================================================
    8c. CASAMENTO DE RECEITA COM RUBRICA (usar nos relatórios)
+   Mesmo modelo dos temas de despesa: lista de REGRAS, cada uma com
+   acao ('incluir' | 'excluir'), condições (filtro) e vigência (de / ate,
+   formato AAAA ou AAAA-MM). Campos de receita: codigo, fonte, descricao.
+     { acao:'incluir', filtro:[{campo:'codigo',op:'começa com',valor:'1.1'}], de:'2026-01', ate:'2026-12' }
+     { acao:'excluir', filtro:[...] }            -> EXCETO registros que atendam...
+     { acao:'excluir', rubrica:'Nome da rubrica' } -> EXCETO o que pertence a outra rubrica
+   Rubricas antigas (prefixos / codigos_exatos / fontes / a_partir_de) continuam
+   funcionando: são convertidas em regras na hora por regrasRubrica().
    ========================================================================= */
-/**
- * Retorna true se o registro de receita `x` pertence à rubrica `rub`.
- *
- * Regras:
- *  - Se a rubrica declara `fontes`, o registro precisa ter fonte na lista.
- *  - Se a rubrica é `por_fonte` e NÃO tem prefixos/códigos, basta a fonte.
- *  - Se tem prefixos/códigos, o código precisa bater (prefixo ou exato).
- *  - Rubricas `residual_receita` são tratadas fora (pegam o que sobrar).
- */
-function receitaCasaRubrica(x, rub) {
-  if (!rub) return false;
-  if (rub.tipo === 'residual_receita') return false;
+function regrasRubrica(rub) {
+  if (!rub) return [];
+  if (Array.isArray(rub.regras) && rub.regras.length) return rub.regras;
+  const out = [];
+  if (rub.tipo === 'residual_receita') return out;
+  const de = rub.a_partir_de ? `${rub.a_partir_de}-01` : null;
+  const fontes = (rub.fontes || []).map(String);
+  const fonteCond = fontes.length ? [{ campo:'fonte', op:'em', valor:fontes }] : [];
+  const mk = filtro => { const g = { acao:'incluir', filtro }; if (de) g.de = de; return g; };
+  const cods = [
+    ...(rub.prefixos || []).map(p => ({ campo:'codigo', op:'começa com', valor:p })),
+    ...(rub.codigos_exatos || []).map(c => ({ campo:'codigo', op:'=', valor:c }))
+  ];
+  if (cods.length) cods.forEach(c => out.push(mk([c, ...fonteCond])));
+  else if (fonteCond.length) out.push(mk(fonteCond));
+  return out;
+}
 
-  // 1) filtro por fonte
-  if (Array.isArray(rub.fontes) && rub.fontes.length) {
-    const f = x.fonte == null ? null : parseInt(x.fonte, 10);
-    if (!rub.fontes.map(Number).includes(f)) return false;
-  } else if (rub.tipo === 'por_fonte') {
-    return false;
-  }
-
-  // 2) filtro por código
-  const temCodigo = (rub.prefixos && rub.prefixos.length) ||
-                    (rub.codigos_exatos && rub.codigos_exatos.length);
-  if (temCodigo) {
-    const cod = String(x.codigo || '');
-    if (rub.codigos_exatos?.includes(cod)) return true;
-    if (rub.prefixos?.some(p => cod.startsWith(p))) return true;
-    return false;
-  }
-
-  // 3) sem código: se tem fonte declarada, casou
-  return Array.isArray(rub.fontes) && rub.fontes.length > 0;
+/* vigência da rubrica inteira (usada principalmente pela Residual); k = ano*100+mes */
+function rubricaVigente(rub, k) {
+  const de  = rub.de  || (rub.a_partir_de ? `${rub.a_partir_de}-01` : '');
+  const ate = rub.ate || '';
+  return MOTOR.vigente({ de, ate }, k);
 }
 
 /**
- * Agrega os registros de receita por rubrica, respeitando sinal, ordem e residual.
+ * true se o registro de receita `x` pertence à rubrica `rub` no período k (ano*100+mes).
+ * Entra se atender a ALGUMA regra INCLUI vigente e a NENHUMA regra EXCETO vigente.
+ * Sem k (null), as vigências são ignoradas.
+ */
+function receitaCasaRubrica(x, rub, k, todas, visit) {
+  if (!rub || rub.tipo === 'residual_receita') return false;
+  visit = visit || new Set();
+  if (visit.has(rub.nome)) return false;
+  visit.add(rub.nome);
+  if (!rubricaVigente(rub, k)) return false;
+  const rs = regrasRubrica(rub);
+  if (!rs.some(g => g.acao !== 'excluir' && g.filtro && g.filtro.length && MOTOR.vigente(g, k) && MOTOR.aplica(x, g.filtro))) return false;
+  for (const g of rs) {
+    if (g.acao !== 'excluir' || !MOTOR.vigente(g, k)) continue;
+    if (g.rubrica != null) {
+      const o = (todas || []).find(y => y.nome === g.rubrica);
+      if (o && receitaCasaRubrica(x, o, k, todas, new Set(visit))) return false;
+    } else if (g.filtro && g.filtro.length && MOTOR.aplica(x, g.filtro)) return false;
+  }
+  return true;
+}
+
+/* Residual: aceita o registro se a rubrica está vigente e nenhuma regra EXCETO vigente o retira */
+function receitaResidualAceita(x, rub, k, todas) {
+  if (!rubricaVigente(rub, k)) return false;
+  for (const g of (rub.regras || [])) {
+    if (g.acao !== 'excluir' || !MOTOR.vigente(g, k)) continue;
+    if (g.rubrica != null) {
+      const o = (todas || []).find(y => y.nome === g.rubrica);
+      if (o && receitaCasaRubrica(x, o, k, todas)) return false;
+    } else if (g.filtro && g.filtro.length && MOTOR.aplica(x, g.filtro)) return false;
+  }
+  return true;
+}
+
+/**
+ * Agrega os registros de receita por rubrica, respeitando regras, vigência, sinal, ordem e residual.
+ * IMPORTANTE: passe `ano` e `mes` do período a que os registros pertencem (para as datas valerem).
  * Devolve [{ nome, ordem, sinal, orcada, prevista, anterior, mes, total, residual }]
  */
-function agregarReceitaPorRubrica(registros, ano) {
-  const rubricas = [...((EST.cfg.receita && EST.cfg.receita.rubricas) || [])]
-    .filter(r => !r.a_partir_de || !ano || ano >= r.a_partir_de)
+function agregarReceitaPorRubrica(registros, ano, mes) {
+  const k = (ano && mes) ? ano * 100 + mes : null;
+  const todas = [...((EST.cfg.receita && EST.cfg.receita.rubricas) || [])]
     .sort((a,b) => (a.ordem||9999) - (b.ordem||9999));
+  const rubricas = todas.filter(r => k != null ? rubricaVigente(r, k) : (!r.a_partir_de || !ano || ano >= r.a_partir_de));
 
   const saida = rubricas
     .filter(r => r.tipo !== 'residual_receita')
@@ -991,22 +1020,20 @@ function agregarReceitaPorRubrica(registros, ano) {
       nome: r.nome, ordem: r.ordem || 9999, sinal: r.sinal === -1 ? -1 : 1,
       orcada:0, prevista:0, anterior:0, mes:0, total:0, residual:false
     }));
+  const idxPorNome = new Map(saida.map((s, n) => [s.nome, n]));
 
   const usados = new Set();
   for (const x of registros) {
-    for (let k = 0; k < rubricas.length; k++) {
-      const rub = rubricas[k];
+    for (const rub of rubricas) {
       if (rub.tipo === 'residual_receita') continue;
-      if (receitaCasaRubrica(x, rub)) {
-        const idx = saida.findIndex(s => s.nome === rub.nome);
-        if (idx >= 0) {
-          const s = saida[idx].sinal;
-          saida[idx].orcada   += s * (x.orcada   || 0);
-          saida[idx].prevista += s * (x.prevista || 0);
-          saida[idx].anterior += s * (x.anterior || 0);
-          saida[idx].mes      += s * (x.mes      || 0);
-          saida[idx].total    += s * (x.total    || 0);
-        }
+      if (receitaCasaRubrica(x, rub, k, todas)) {
+        const s = saida[idxPorNome.get(rub.nome)];
+        const sg = s.sinal;
+        s.orcada   += sg * (x.orcada   || 0);
+        s.prevista += sg * (x.prevista || 0);
+        s.anterior += sg * (x.anterior || 0);
+        s.mes      += sg * (x.mes      || 0);
+        s.total    += sg * (x.total    || 0);
         usados.add(x);
         break;
       }
@@ -1014,12 +1041,12 @@ function agregarReceitaPorRubrica(registros, ano) {
   }
 
   // Residual: pega o que sobrou
-  const residuais = rubricas.filter(r => r.tipo === 'residual_receita');
-  for (const rub of residuais) {
+  for (const rub of rubricas.filter(r => r.tipo === 'residual_receita')) {
     const agg = { nome: rub.nome, ordem: rub.ordem || 9999, sinal: rub.sinal === -1 ? -1 : 1,
                   orcada:0, prevista:0, anterior:0, mes:0, total:0, residual:true };
     for (const x of registros) {
       if (usados.has(x)) continue;
+      if (!receitaResidualAceita(x, rub, k, todas)) continue;
       agg.orcada   += (x.orcada   || 0);
       agg.prevista += (x.prevista || 0);
       agg.anterior += (x.anterior || 0);
@@ -1094,7 +1121,7 @@ const MOTOR = (() => {
     }
     return true;
   }
-  return { regras, bruto, vigente };
+  return { regras, bruto, vigente, aplica };
 })();
 function fmtMes(s) { const m = String(s||'').match(/^(\d{4})(?:-(\d{1,2}))?$/); return m ? (m[2] ? String(m[2]).padStart(2,'0')+'/'+m[1] : m[1]) : String(s||''); }
 function descCond(c) { return `${c.campo} ${c.op} ${Array.isArray(c.valor) ? '['+c.valor.join(', ')+']' : c.valor}`; }
@@ -1298,152 +1325,242 @@ function editarTema(i) {
 function duplicarTema(i){ const t = JSON.parse(JSON.stringify(EST.cfg.despesa.temas[i])); t.nome += ' (cópia)'; t.ordem = Math.max(0, ...EST.cfg.despesa.temas.map(x=>x.ordem||0)) + 1; EST.cfg.despesa.temas.push(t); gravarConfig().then(telaFiltros); }
 function excluirTema(i){ if (!confirm('Excluir este tema?')) return; EST.cfg.despesa.temas.splice(i,1); gravarConfig().then(telaFiltros); }
 
-/* --- Editar Rubrica (Receita) --- */
+/* --- Descrição de regra de rubrica (mesmo padrão dos temas) --- */
+function descRegraRub(g) {
+  const quando = ` (${descPeriodo(g)})`;
+  if (g.acao === 'excluir' && g.rubrica != null) return `EXCETO o que pertence à rubrica “${g.rubrica}”${quando}`;
+  return `${g.acao === 'excluir' ? 'EXCETO' : 'INCLUI'} ${(g.filtro||[]).map(descCond).join(' E ')}${quando}`;
+}
+
+/* --- Editar Rubrica (Receita): lista de regras (INCLUI / EXCETO), cada uma com condições e período opcional --- */
 function editarRubrica(i) {
   const r = i>=0
     ? JSON.parse(JSON.stringify(EST.cfg.receita.rubricas[i]))
-    : { nome:'', prefixos:[], codigos_exatos:[], fontes:[], sinal:1,
-        ordem: Math.max(0,...EST.cfg.receita.rubricas.map(x=>x.ordem||0))+1 };
+    : { nome:'', sinal:1, ordem: Math.max(0,...EST.cfg.receita.rubricas.map(x=>x.ordem||0))+1 };
+  const todas = EST.cfg.receita.rubricas;
+  const campos = ['codigo','fonte','descricao'];
+  const ops = ['=','<>','em','começa com','>','<'];
+  const outros = todas.filter((x,j)=> j!==i && x.tipo !== 'residual_receita');
 
-  const codigos = valoresUnicosReceita('codigo');
-  const optCodigos = codigos.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+  /* regras: se a rubrica é antiga (prefixos/códigos/fontes), converte para o formato novo ao abrir */
+  const regras0 = regrasRubrica(r).map(g => JSON.parse(JSON.stringify(g)));
+  if (!regras0.length) regras0.push({ acao:'incluir', filtro:[] });
+  const deRub  = r.de  || (r.a_partir_de ? `${r.a_partir_de}-01` : '');
+  const ateRub = r.ate || '';
+  const legado = !(Array.isArray(r.regras) && r.regras.length) && (r.prefixos?.length || r.codigos_exatos?.length || r.fontes?.length);
 
-  // Fontes existentes na base de receita (números inteiros)
-  const fontesBase = valoresUnicosReceita('fonte')
-    .map(f => parseInt(f, 10))
-    .filter(Number.isFinite)
-    .sort((a,b) => a-b);
-  const fontesSelecionadas = new Set((r.fontes||[]).map(f => parseInt(f,10)));
+  const montarValorInput = (campo, valorAtual, op) => {
+    const setVal = Array.isArray(valorAtual) ? valorAtual.map(String) : (valorAtual != null && valorAtual !== '' ? [String(valorAtual)] : []);
+    if (op === 'começa com' || op === '>' || op === '<') {
+      const lid = 'dl_' + campo;
+      const lista = op === 'começa com' ? valoresUnicosReceita(campo).map(String).slice(0, 400) : [];
+      return `<input data-k="valor" list="${lid}" value="${esc(setVal[0]||'')}" style="min-width:220px" placeholder="${op==='começa com'?'prefixo (ex.: 1.1.1)':'valor'}">` +
+             (lista.length ? `<datalist id="${lid}">${lista.map(v=>`<option value="${esc(v)}">`).join('')}</datalist>` : '');
+    }
+    const unicos = valoresUnicosReceita(campo).map(String);
+    let html = `<select data-k="valor" style="min-width:220px" ${op==='em'?'multiple size="5"':''}>` + (op==='em' ? '' : '<option value="">— selecione —</option>');
+    for (const v of unicos) html += `<option value="${esc(v)}" ${setVal.includes(v)?'selected':''}>${esc(v)}</option>`;
+    for (const v of setVal) if (!unicos.includes(v)) html += `<option value="${esc(v)}" selected>${esc(v)} (fora da base)</option>`;
+    return html + '</select>';
+  };
+  const linhaCond = c => `
+    <div class="row cond" style="margin:2px 0">
+      <select data-k="campo" class="sel-campo">${campos.map(x=>`<option ${x===c.campo?'selected':''}>${x}</option>`).join('')}</select>
+      <select data-k="op" class="sel-op">${ops.map(x=>`<option ${x===c.op?'selected':''}>${x}</option>`).join('')}</select>
+      <span class="wrap-valor">${montarValorInput(c.campo, c.valor, c.op)}</span>
+      <button data-rm class="er" title="remover condição">x</button>
+    </div>`;
+  const cardRegra = g => {
+    const modo = g.acao === 'excluir' ? (g.rubrica != null ? 'rub' : 'x') : 'r';
+    const cor = modo === 'r' ? 'var(--ok)' : 'var(--er)';
+    return `<div class="card" data-regra style="margin:8px 0;padding:10px;border-left:5px solid ${cor}">
+      <div class="row" style="margin:0 0 6px">
+        <select data-k="modo" style="font-weight:600">
+          <option value="r" ${modo==='r'?'selected':''}>✔ INCLUI registros que atendam a…</option>
+          <option value="x" ${modo==='x'?'selected':''}>✘ EXCETO registros que atendam a…</option>
+          <option value="rub" ${modo==='rub'?'selected':''}>✘ EXCETO o que pertence à rubrica…</option>
+        </select>
+        <label>de <input type="month" data-k="de" value="${esc(g.de||'')}"></label>
+        <label>até <input type="month" data-k="ate" value="${esc(g.ate||'')}"></label>
+        <button data-dup title="copia a regra para ajustar o período/código (ex.: de 2025 para 2026)">duplicar</button>
+        <button data-rmregra class="er">remover</button>
+      </div>
+      <div data-secao-conds style="${modo==='rub'?'display:none':''}"><div data-conds>${(g.filtro||[]).length ? g.filtro.map(linhaCond).join('') : linhaCond({ campo:'codigo', op:'começa com', valor:'' })}</div><button data-addcond>+ condição</button></div>
+      <div data-secao-rub style="${modo==='rub'?'':'display:none'}"><select data-k="rubrica" style="min-width:300px"><option value="">— selecione a rubrica —</option>${outros.map(x=>`<option ${x.nome===g.rubrica?'selected':''}>${esc(x.nome)}</option>`).join('')}</select></div>
+    </div>`;
+  };
 
-  modal(`
+  const m = modal(`
     <h2>${i>=0?'Editar':'Nova'} Rubrica</h2>
     <div class="row">
       <label>Nome <input id="rNome" value="${esc(r.nome)}" size="40"></label>
-      <label>Ordem <input id="rOrdem" type="number" value="${r.ordem??''}" style="width:70px"></label>
-    </div>
-    <div class="row">
-      <label>Prefixos de código (1 por linha)<br><textarea id="rPref" rows="4" cols="30">${esc((r.prefixos||[]).join('\n'))}</textarea></label>
-      <label>Códigos exatos (1 por linha)<br><textarea id="rCod" rows="4" cols="30">${esc((r.codigos_exatos||[]).join('\n'))}</textarea></label>
-    </div>
-    <p class="s">Dica: se preferir, use a lista abaixo (traz todos os códigos de receita importados):</p>
-    <div class="row">
-      <select id="rCodPick" style="flex:1">
-        <option value="">— selecione um código da base —</option>
-        ${optCodigos}
-      </select>
-      <button id="rCodAdd">Adicionar aos "códigos exatos"</button>
-    </div>
-    <div class="row">
-      <label>Tipo Especial <select id="rTipo">
+      <label>Ordem de exibição <input id="rOrdem" type="number" value="${r.ordem??''}" style="width:70px"></label>
+      <label>Tipo <select id="rTipo">
         <option value="">Normal</option>
         <option value="residual_receita" ${r.tipo==='residual_receita'?'selected':''}>Residual (pega o que sobrar)</option>
-        <option value="por_fonte" ${r.tipo==='por_fonte'?'selected':''}>Por Fonte</option>
       </select></label>
       <label>Sinal <select id="rSinal">
         <option value="1" ${r.sinal!==-1?'selected':''}>Somar (+)</option>
         <option value="-1" ${r.sinal===-1?'selected':''}>Subtrair (−)</option>
       </select></label>
     </div>
-
-    <!-- Bloco de fontes, exibido só quando tipo = por_fonte -->
-    <div id="rWrapFontes" style="display:none;border:1px solid var(--bd);border-radius:6px;padding:12px;margin:10px 0;background:var(--card)">
-      <h3 style="margin-top:0">Fontes de recurso a filtrar</h3>
-      <p class="s" style="margin:0 0 8px">
-        Rubricas "Por Fonte" casam o registro pela <b>fonte</b> do balancete.
-        Se você também preencher prefixos/códigos acima, o registro precisará casar <b>fonte E código</b>.
-        Deixe prefixos/códigos vazios para capturar <b>toda a receita da(s) fonte(s)</b> selecionada(s).
-      </p>
-      ${fontesBase.length
-        ? `<div id="rListaFontes" class="row" style="gap:14px;margin:0">
-             ${fontesBase.map(f => `
-               <label style="display:inline-flex;align-items:center;gap:6px;font-weight:500">
-                 <input type="checkbox" class="chk-fonte" value="${f}" ${fontesSelecionadas.has(f)?'checked':''}>
-                 Fonte ${f}
-               </label>`).join('')}
-           </div>
-           <div class="row" style="margin:8px 0 0">
-             <button type="button" id="rFontesTodas" style="font-size:12px">Marcar todas</button>
-             <button type="button" id="rFontesNenhuma" style="font-size:12px">Desmarcar todas</button>
-           </div>`
-        : `<p class="er" style="margin:0">Nenhuma fonte de receita encontrada na base. Importe um balancete de receita primeiro ou digite manualmente abaixo.</p>`}
-      <div class="row" style="margin:8px 0 0">
-        <label style="flex:1;font-size:12px">
-          Fontes manuais (separadas por vírgula, ex.: 1,2)
-          <input id="rFontesManual" value="${(r.fontes||[]).join(',')}" style="width:100%">
-        </label>
-      </div>
+    <div class="row">
+      <label title="Vale para a rubrica inteira. Deixe vazio para valer sempre.">Rubrica vigente de <input type="month" id="rDe" value="${esc(deRub)}"></label>
+      <label>até <input type="month" id="rAte" value="${esc(ateRub)}"></label>
     </div>
 
-    <div class="row"><label>Vigência a partir de (ano) <input id="rDesde" type="number" value="${r.a_partir_de||''}" style="width:90px"></label></div>
+    ${legado ? '<p class="wn" style="margin:4px 0">Esta rubrica foi criada no modelo antigo (prefixos/códigos/fontes). Ela foi convertida em regras abaixo; ao salvar, passa a usar o modelo novo.</p>' : ''}
+    <h3>Regras da rubrica</h3>
+    <p class="s" style="margin:0 0 4px">O registro entra na rubrica se atender a <b>alguma regra INCLUI</b> e a <b>nenhuma regra EXCETO</b>. Dentro de cada regra, todas as condições precisam ser verdadeiras. Sem datas, a regra vale sempre. Campos: <b>codigo</b> (use “começa com” para prefixos), <b>fonte</b> e <b>descricao</b>. Na rubrica <b>Residual</b>, use apenas regras EXCETO (ela pega tudo o que nenhuma outra rubrica capturou).</p>
+    <div id="rRegras">${regras0.map(cardRegra).join('')}</div>
+    <div class="row"><button id="rAddInclui">+ Regra INCLUI</button><button id="rAddExceto">+ Regra EXCETO</button></div>
+
+    <details style="margin:6px 0"><summary>Exemplos de como preencher</summary>
+      <div style="font-size:12px;line-height:1.5">
+        <b>Transferências correntes</b> (código muda de ano):<br>
+        ✔ INCLUI codigo começa com 1721.01 — de 01/2025 a 12/2025<br>
+        ✔ INCLUI codigo começa com 1721.02 — a partir de 01/2026<br>
+        <b>Receita própria da fonte 1</b> (tudo da fonte 1, menos uma rubrica específica):<br>
+        ✔ INCLUI fonte = 1 — sempre<br>
+        ✘ EXCETO o que pertence à rubrica “Transferências” — sempre<br>
+        <b>Código só em determinada fonte</b> (cond. combinadas = E):<br>
+        ✔ INCLUI codigo começa com 1.1.1 E fonte em [1, 2] — sempre
+      </div>
+    </details>
+
+    <h3>Resumo em português</h3>
+    <div id="rResumo" class="card" style="margin:4px 0;padding:8px 12px;font-size:13px"></div>
+
+    <div class="row"><button id="rPrever">Ver o que esta rubrica captura (por mês, e conflitos com outras rubricas)</button></div>
+    <div id="rPrev"></div>
+
     <div class="row" style="margin-top:20px"><button class="p" id="rSalvar">Salvar Rubrica</button><button id="rCancelar">Cancelar</button></div>
   `);
 
-  // Mostrar/ocultar o bloco de fontes conforme o tipo
-  const atualizarVisibilidadeFontes = () => {
-    $('rWrapFontes').style.display = $('rTipo').value === 'por_fonte' ? '' : 'none';
+  const addCond = box => { const d = document.createElement('div'); d.innerHTML = linhaCond({ campo:'codigo', op:'começa com', valor:'' }); box.appendChild(d.firstElementChild); };
+  const lerConds = box => [...box.querySelectorAll('.cond')].map(d => {
+    const campo = d.querySelector('.sel-campo').value, op = d.querySelector('.sel-op').value;
+    const el = d.querySelector('.wrap-valor [data-k="valor"]');
+    let valor = !el ? [] : (el.tagName === 'SELECT' ? [...el.selectedOptions].map(o=>o.value).filter(Boolean) : [el.value.trim()].filter(Boolean));
+    if (op !== 'em') valor = valor[0] || '';
+    return { campo, op, valor };
+  }).filter(c => c.campo && (Array.isArray(c.valor) ? c.valor.length > 0 : c.valor !== ''));
+  const lerCard = card => {
+    const modo = card.querySelector('[data-k="modo"]').value;
+    const g = modo === 'rub' ? { acao:'excluir', rubrica: card.querySelector('[data-k="rubrica"]').value }
+                             : { acao: modo === 'x' ? 'excluir' : 'incluir', filtro: lerConds(card.querySelector('[data-conds]')) };
+    const de = card.querySelector('[data-k="de"]').value, ate = card.querySelector('[data-k="ate"]').value;
+    if (de) g.de = de; if (ate) g.ate = ate;
+    return g;
   };
-  $('rTipo').onchange = atualizarVisibilidadeFontes;
-  atualizarVisibilidadeFontes();
+  const regraValida = g => g.acao === 'excluir' && g.rubrica !== undefined ? !!g.rubrica : (g.filtro||[]).length > 0;
+  const lerRegras = () => [...m.querySelectorAll('[data-regra]')].map(lerCard).filter(regraValida);
+  const residual = () => $('rTipo').value === 'residual_receita';
 
-  // Botões "marcar/desmarcar todas"
-  if ($('rFontesTodas'))   $('rFontesTodas').onclick   = () => document.querySelectorAll('.chk-fonte').forEach(c => c.checked = true);
-  if ($('rFontesNenhuma')) $('rFontesNenhuma').onclick = () => document.querySelectorAll('.chk-fonte').forEach(c => c.checked = false);
-
-  // Adicionar código da base aos "códigos exatos"
-  $('rCodAdd').onclick = () => {
-    const cod = $('rCodPick').value;
-    if (!cod) return;
-    const ta = $('rCod');
-    const atual = ta.value.trim();
-    if (!atual.split('\n').map(x=>x.trim()).includes(cod)) {
-      ta.value = (atual ? atual + '\n' : '') + cod;
+  const resumo = () => {
+    const rs = lerRegras();
+    $('rResumo').innerHTML = (residual() ? '<div class="wn">Residual: pega todo registro que nenhuma outra rubrica capturou.</div>' : '') +
+      (rs.length
+        ? rs.map(g => `<div class="${g.acao==='excluir'?'er':'ok'}">${g.acao==='excluir'?'✘':'✔'} ${esc(descRegraRub(g))}</div>`).join('')
+        : (residual() ? '' : '<i style="color:var(--mu)">Nenhuma regra preenchida ainda.</i>'));
+  };
+  const fn = v => (v||0).toLocaleString('pt-BR', { minimumFractionDigits:2, maximumFractionDigits:2 });
+  const rascunho = () => {
+    const rs = lerRegras();
+    return { nome: $('rNome').value.trim() || '(esta rubrica)', regras: rs, de: $('rDe').value || '', ate: $('rAte').value || '', tipo: residual() ? 'residual_receita' : '' };
+  };
+  const previa = () => {
+    const draft = rascunho();
+    if (!residual() && !draft.regras.some(g => g.acao !== 'excluir')) return $('rPrev').innerHTML = '<p class="er">Inclua ao menos uma regra INCLUI.</p>';
+    const lista = todas.map((x,j) => j === i ? Object.assign({}, draft) : x);
+    if (i < 0) lista.push(draft);
+    const normais = outros;
+    const tab = {}, disp = new Map(); let nTot = 0;
+    for (const p of Object.values(EST.base.per)) {
+      if (p.tipo !== 'rec') continue;
+      const k = p.ano*100 + p.mes;
+      for (const x of (p.dados||[])) {
+        const val = x.mes || 0, tot = x.total || 0;
+        if (Math.abs(val) < 0.005 && Math.abs(tot) < 0.005) continue;
+        let casa;
+        if (residual()) casa = rubricaVigente(draft, k) && !normais.some(o => receitaCasaRubrica(x, o, k, lista)) && receitaResidualAceita(x, draft, k, lista);
+        else casa = receitaCasaRubrica(x, draft, k, lista);
+        if (!casa) continue;
+        const c = ((tab[p.ano] = tab[p.ano] || Array.from({length:12}, () => ({ v:0, n:0 }))))[p.mes-1]; c.v += val; c.n++; nTot++;
+        if (!residual()) {
+          const hit = normais.filter(o => receitaCasaRubrica(x, o, k, lista)).map(o => o.nome);
+          if (hit.length) { const key = hit.join(' + '), d = disp.get(key) || { v:0, n:0 }; d.v += val; d.n++; disp.set(key, d); }
+        }
+      }
     }
+    const anos = Object.keys(tab).map(Number).sort();
+    if (!anos.length) return $('rPrev').innerHTML = '<p class="wn">Nenhum registro da base casa com estas regras.</p>';
+    const MES = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+    let h = '<div class="w"><table><tr><th>Mês</th>' + anos.map(a => `<th colspan="2" style="text-align:center">${a}</th>`).join('') + '</tr><tr><th></th>' + anos.map(() => '<th>No mês</th><th>Reg.</th>').join('') + '</tr>';
+    for (let mm = 0; mm < 12; mm++) h += `<tr><td>${MES[mm]}</td>` + anos.map(a => { const c = tab[a][mm]; return c.n ? `<td class="n">${fn(c.v)}</td><td class="n">${c.n}</td>` : '<td class="n" style="color:var(--mu)">–</td><td></td>'; }).join('') + '</tr>';
+    h += '<tr class="tot"><td>Total</td>' + anos.map(a => `<td class="n">${fn(tab[a].reduce((s,c)=>s+c.v,0))}</td><td class="n">${tab[a].reduce((s,c)=>s+c.n,0)}</td>`).join('') + '</tr></table></div>';
+    h += '<p class="s">Valores = receita arrecadada no mês (sem aplicar o sinal da rubrica).</p>';
+    if (disp.size) {
+      h += '<h3 class="er">⚠ Estes registros também casam com outras rubricas (vão disputar):</h3><div class="w"><table><tr><th>Outras rubricas</th><th>Registros</th><th>No mês</th></tr>' +
+        [...disp].sort((x,y)=>Math.abs(y[1].v)-Math.abs(x[1].v)).map(([k,d]) => `<tr><td style="white-space:normal">${esc(k)}</td><td class="n">${d.n}</td><td class="n">${fn(d.v)}</td></tr>`).join('') +
+        '</table></div><p class="s">Na disputa, vence a rubrica de <b>menor ordem</b>. Para resolver, adicione aqui uma regra <b>EXCETO</b> (por condição ou “o que pertence à rubrica …”), ou ajuste a ordem/regras da outra.</p>';
+    } else if (!residual()) h += '<p class="ok">✔ Nenhuma disputa com outras rubricas.</p>';
+    $('rPrev').innerHTML = h;
   };
 
-  // Salvar
+  m.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.hasAttribute('data-rm')) b.closest('.cond').remove();
+    else if (b.hasAttribute('data-addcond')) addCond(b.closest('[data-regra]').querySelector('[data-conds]'));
+    else if (b.hasAttribute('data-rmregra')) b.closest('[data-regra]').remove();
+    else if (b.hasAttribute('data-dup')) { const c = b.closest('[data-regra]'), d = document.createElement('div'); d.innerHTML = cardRegra(lerCard(c)); c.after(d.firstElementChild); }
+    else if (b.id === 'rAddInclui' || b.id === 'rAddExceto') {
+      const d = document.createElement('div'); d.innerHTML = cardRegra({ acao: b.id === 'rAddExceto' ? 'excluir' : 'incluir', filtro:[] });
+      $('rRegras').appendChild(d.firstElementChild);
+    } else if (b.id === 'rPrever') previa();
+    setTimeout(resumo, 0);
+  });
+  m.addEventListener('change', e => {
+    const el = e.target;
+    if (el.matches('[data-k="modo"]')) {
+      const card = el.closest('[data-regra]'), rub = el.value === 'rub';
+      card.querySelector('[data-secao-conds]').style.display = rub ? 'none' : '';
+      card.querySelector('[data-secao-rub]').style.display   = rub ? '' : 'none';
+      card.style.borderLeftColor = el.value === 'r' ? 'var(--ok)' : 'var(--er)';
+      if (!rub && !card.querySelector('.cond')) addCond(card.querySelector('[data-conds]'));
+    }
+    const row = el.closest('.cond');
+    if (row && (el.classList.contains('sel-campo') || el.classList.contains('sel-op'))) {
+      const campo = row.querySelector('.sel-campo').value, op = row.querySelector('.sel-op').value;
+      const wrap = row.querySelector('.wrap-valor'), antigo = wrap.querySelector('[data-k="valor"]');
+      const atuais = !antigo ? [] : (antigo.tagName === 'SELECT' ? [...antigo.selectedOptions].map(o=>o.value).filter(Boolean) : [antigo.value].filter(Boolean));
+      wrap.innerHTML = montarValorInput(campo, op === 'em' ? atuais : (el.classList.contains('sel-campo') ? '' : (atuais[0]||'')), op);
+    }
+    setTimeout(resumo, 0);
+  });
+  m.addEventListener('input', () => setTimeout(resumo, 0));
+  resumo();
+
   $('rSalvar').onclick = async () => {
     const nome = $('rNome').value.trim(); if (!nome) return alert('Nome obrigatório.');
-    const tipo = $('rTipo').value;
+    const rs = lerRegras(), tipo = $('rTipo').value;
+    if (!tipo && !rs.some(g => g.acao !== 'excluir')) return alert('Inclua ao menos uma regra INCLUI com condições.');
+    if (tipo && rs.some(g => g.acao !== 'excluir')) return alert('A rubrica Residual aceita apenas regras EXCETO. Remova as regras INCLUI ou mude o tipo para Normal.');
+    for (const g of rs) if (g.de && g.ate && g.de > g.ate) return alert(`Período inválido: "de ${fmtMes(g.de)}" é posterior a "até ${fmtMes(g.ate)}".`);
+    const de = $('rDe').value, ate = $('rAte').value;
+    if (de && ate && de > ate) return alert('Vigência da rubrica inválida: o início é posterior ao fim.');
 
-    const novo = {
-      nome,
-      prefixos: $('rPref').value.split('\n').map(x=>x.trim()).filter(Boolean),
-      codigos_exatos: $('rCod').value.split('\n').map(x=>x.trim()).filter(Boolean),
-      sinal: +$('rSinal').value,
-      ordem: +$('rOrdem').value || r.ordem
-    };
+    /* preserva campos que a tela não edita; grava as regras no formato único e descarta o modelo antigo */
+    const novo = Object.assign({}, r, { nome, sinal: +$('rSinal').value, ordem: +$('rOrdem').value || r.ordem });
+    delete novo.prefixos; delete novo.codigos_exatos; delete novo.fontes; delete novo.a_partir_de; delete novo.tipo; delete novo.regras; delete novo.de; delete novo.ate;
     if (tipo) novo.tipo = tipo;
+    if (rs.length) novo.regras = rs;
+    if (de) novo.de = de; if (ate) novo.ate = ate;
 
-    // Coletar fontes
-    if (tipo === 'por_fonte') {
-      const marcadas = [...document.querySelectorAll('.chk-fonte:checked')].map(c => +c.value);
-      const manuais  = $('rFontesManual').value
-        .split(',')
-        .map(x => parseInt(x.trim(), 10))
-        .filter(Number.isFinite);
-      novo.fontes = [...new Set([...marcadas, ...manuais])].sort((a,b)=>a-b);
-
-      if (!novo.fontes.length) {
-        return alert('Para rubrica "Por Fonte", selecione ao menos uma fonte de recurso.');
-      }
-
-      if (novo.prefixos.length || novo.codigos_exatos.length) {
-        const ok = confirm(
-          'Esta rubrica "Por Fonte" também tem prefixos/códigos preenchidos.\n\n' +
-          'O registro só casará se a FONTE estiver na lista E o CÓDIGO bater.\n\n' +
-          'Deseja continuar (interseção) ou voltar e ajustar?\n\n' +
-          'OK = continuar com interseção · Cancelar = voltar e ajustar'
-        );
-        if (!ok) return;
-      }
-    } else {
-      delete novo.fontes;
-    }
-
-    const desde = +$('rDesde').value; if (desde) novo.a_partir_de = desde;
-
-    if (i>=0) EST.cfg.receita.rubricas[i] = novo;
-    else       EST.cfg.receita.rubricas.push(novo);
+    const renomeou = i >= 0 && r.nome !== nome;
+    if (i>=0) EST.cfg.receita.rubricas[i] = novo; else EST.cfg.receita.rubricas.push(novo);
+    /* mantém referências "EXCETO a rubrica X" de outras rubricas se esta foi renomeada */
+    if (renomeou) for (const o of EST.cfg.receita.rubricas) for (const g of (o.regras||[])) if (g.rubrica === r.nome) g.rubrica = nome;
 
     await gravarConfig(); fecharModal(); telaFiltros();
   };
