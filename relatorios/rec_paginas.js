@@ -67,7 +67,7 @@ REC.resumo = (v, a, P, M) => {
     { k:'tl', c:[`Total receitas ${y}`,       AC(T.tot(y,false)),  AC(T.tot(y,true)),  ...vazio] }
   ];
   const todas = [...rows, sp, ...bloco(P), sp, ...bloco(a)];
-  const tab = RT(['', `${mesNome} ${a}`, '% RECEITA DO MÊS', null, `ACUMULADO ${P}`, '% RECEITA TOTAL', null, `ACUMULADO ${a}`, '% RECEITA TOTAL'], todas, 't-rec fill');
+  const tab = RT(['', `${mesNome}<br>${a}`, '% RECEITA<br>DO MÊS', null, `ACUMULADO<br>${P}`, '% RECEITA<br>TOTAL', null, `ACUMULADO<br>${a}`, '% RECEITA<br>TOTAL'], todas, 't-rec fill');
   PG('', REC.wrap(`RESUMO - ${mesNome}${REC.suf(v)}`, tab, nomes.length), { cab:false, rows:rows, zfix:true });
 };
 
@@ -90,7 +90,7 @@ REC.variacao = (v, a, P, M) => {
   rows.push({ k:'tl', c:[`Total outras fontes ${P} × ${a}`, AC(T.outr(P,true)), AC(T.outr(a,true)), REC.vr(T.outr(P,true), T.outr(a,true))] });
   rows.push({ k:'tl', c:[`Deduções ${P} × ${a}`,       AC(T.ded(P,true)),  AC(T.ded(a,true)),  REC.vr(T.ded(P,true),  T.ded(a,true))] });
   rows.push({ k:'tl', c:[`Total receitas ${P} × ${a}`,       AC(T.tot(P,true)),  AC(T.tot(a,true)),  REC.vr(T.tot(P,true),  T.tot(a,true))] });
-  const tab = RT(['', `ACUMULADO ${P}`, `ACUMULADO ${a}`, '% VARIAÇÃO'], rows, 't-rec fill');
+  const tab = RT(['', `ACUMULADO<br>${P}`, `ACUMULADO<br>${a}`, '% VARIAÇÃO'], rows, 't-rec fill');
   PG('', REC.wrap(`RESUMO - % VARIAÇÃO - ATÉ ${mesNome}${REC.suf(v)}`, tab, nomes.length), { cab:false, rows, zfix:true });
 };
 
